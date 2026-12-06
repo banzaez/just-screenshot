@@ -284,5 +284,16 @@ extension LocalizationCatalog {
         "permissions.grant": "授权",
         "permissions.restart_app": "重启应用",
         "permissions.relaunch_hint": "开启录屏权限后，macOS 可能需要重启应用才能生效。",
+        "settings.recording.record_keystrokes": "为视频编辑器记录按键",
+        "settings.recording.record_keystrokes_desc": "保存按键信息用于后期叠加显示（密码输入框会自动跳过）",
+        "settings.recording.system_audio": "录制系统音频",
+        "settings.recording.system_audio_desc": "在录屏时同时采集系统和应用声音",
+        "settings.recording.microphone": "录制麦克风",
+        "settings.recording.microphone_desc": "在录屏时同步采集麦克风音频 (macOS 15+)",
+        "settings.recording.codec_with_audio": "Apple H.264 + AAC (MP4)",
+        "history.search_placeholder": "搜索历史记录…",
+        "history.empty_search_title": "未找到结果",
+        "history.empty_search_subtitle": "请尝试其他关键词或清除筛选",
+        "history.clear_search": "清除搜索",
     ]
 }

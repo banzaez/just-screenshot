@@ -284,5 +284,16 @@ extension LocalizationCatalog {
         "permissions.grant": "許可する",
         "permissions.restart_app": "再起動",
         "permissions.relaunch_hint": "画面収録を有効にした後、macOS でアプリの再起動が必要になる場合があります。",
+        "settings.recording.record_keystrokes": "エディタ用にキー入力を記録",
+        "settings.recording.record_keystrokes_desc": "動画のオーバーレイ用にキー操作を保存します（パスワード入力欄は自動で除外）",
+        "settings.recording.system_audio": "システムオーディオを録音",
+        "settings.recording.system_audio_desc": "画面収録中にシステムとアプリの音声をキャプチャします",
+        "settings.recording.microphone": "マイクを録音",
+        "settings.recording.microphone_desc": "画面映像と一緒にマイク入力を録音します (macOS 15+)",
+        "settings.recording.codec_with_audio": "Apple H.264 + AAC (MP4)",
+        "history.search_placeholder": "履歴を検索…",
+        "history.empty_search_title": "見つかりませんでした",
+        "history.empty_search_subtitle": "別のキーワードを試すかフィルタを解除してください",
+        "history.clear_search": "検索をクリア",
     ]
 }

@@ -39,6 +39,7 @@ public struct HistoryWindowView: View {
     public let onCopy: (HistoryEntry) -> Void
 
     @State private var selectedFilter: HistoryFilter = .all
+    @State private var searchText: String = ""
     @State private var confirmClear = false
     @Namespace private var filterNamespace
 
@@ -56,20 +57,50 @@ public struct HistoryWindowView: View {
         var photos = 0
         var videos = 0
         var visible: [HistoryEntry] = []
-        if selectedFilter == .all {
-            visible = store.entries
-        }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        let dateFormatter = DateFormatter()
+        dateFormatter.locale = LocalizationManager.shared.currentLanguage.locale
+        dateFormatter.dateStyle = .medium
+        dateFormatter.timeStyle = .short
+
         for entry in store.entries {
             switch entry.kind {
-            case .image:
-                photos += 1
-                if selectedFilter == .photos { visible.append(entry) }
-            case .video:
-                videos += 1
-                if selectedFilter == .videos { visible.append(entry) }
+            case .image: photos += 1
+            case .video: videos += 1
+            }
+
+            let matchesFilter: Bool = switch selectedFilter {
+            case .all: true
+            case .photos: entry.kind == .image
+            case .videos: entry.kind == .video
+            }
+            guard matchesFilter else { continue }
+
+            if query.isEmpty {
+                visible.append(entry)
+            } else if matchesQuery(entry, query: query, dateFormatter: dateFormatter) {
+                visible.append(entry)
             }
         }
         return (store.entries.count, photos, videos, visible)
+    }
+
+    private func matchesQuery(_ entry: HistoryEntry, query: String, dateFormatter: DateFormatter) -> Bool {
+        let filename = store.fileURL(for: entry).lastPathComponent.lowercased()
+        if filename.contains(query) { return true }
+
+        let dims = "\(entry.width)x\(entry.height) \(entry.width)×\(entry.height)"
+        if dims.contains(query) { return true }
+
+        let kindLabel = (entry.kind == .video ? L("history.filter.videos") : L("history.filter.photos")).lowercased()
+        if kindLabel.contains(query) { return true }
+
+        if entry.kind == .video, ("video mp4".contains(query)) { return true }
+        if entry.kind == .image, ("photo image png screenshot".contains(query)) { return true }
+
+        let dateStr = dateFormatter.string(from: entry.date).lowercased()
+        return dateStr.contains(query)
     }
 
     public var body: some View {
@@ -119,7 +150,8 @@ public struct HistoryWindowView: View {
     }
 
     private var emptyStateView: some View {
-        VStack(spacing: 12) {
+        let isSearching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(Color.accentColor.opacity(0.12))
@@ -128,14 +160,14 @@ public struct HistoryWindowView: View {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .strokeBorder(Color.accentColor.opacity(0.3), lineWidth: 1)
                     )
-                Image(systemName: selectedFilter == .videos ? "video.slash" : "photo.on.rectangle.angled")
+                Image(systemName: isSearching ? "magnifyingglass" : (selectedFilter == .videos ? "video.slash" : "photo.on.rectangle.angled"))
                     .font(.system(size: 28, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
             }
 
-            Text(selectedFilter == .videos ? L("history.empty_videos_title") : L("history.empty_title"))
+            Text(isSearching ? L("history.empty_search_title") : (selectedFilter == .videos ? L("history.empty_videos_title") : L("history.empty_title")))
                 .font(.title3.weight(.semibold))
-            Text(selectedFilter == .videos ? L("history.empty_videos_subtitle") : L("history.empty_subtitle"))
+            Text(isSearching ? L("history.empty_search_subtitle") : (selectedFilter == .videos ? L("history.empty_videos_subtitle") : L("history.empty_subtitle")))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -245,6 +277,38 @@ public struct HistoryWindowView: View {
             .fixedSize()
 
             Spacer(minLength: 8)
+
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                TextField(L("history.search_placeholder"), text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .frame(minWidth: 110, maxWidth: 180)
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(L("history.clear_search"))
+                    .accessibilityLabel(L("history.clear_search"))
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(.ultraThinMaterial)
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+            )
 
             GlassButton(
                 title: L("history.clear_all"),

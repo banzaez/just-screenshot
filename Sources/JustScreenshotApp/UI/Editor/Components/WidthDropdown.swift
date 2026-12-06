@@ -23,6 +23,7 @@ public struct WidthDropdown: View {
         }
         .buttonStyle(.plain)
         .help(L("editor.line_width"))
+        .accessibilityLabel(L("editor.line_width"))
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
             VStack(spacing: 2) {
                 ForEach(EditorPalette.widths, id: \.self) { w in

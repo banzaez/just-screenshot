@@ -123,6 +123,7 @@ public struct RecordingControlBarView: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
             .help(L("recording.bar.presets"))
+            .accessibilityLabel(L("recording.bar.presets"))
             
             Divider()
                 .frame(height: 20)
@@ -171,6 +172,40 @@ public struct RecordingControlBarView: View {
                 .fixedSize()
                 .help(L("recording.bar.countdown_help"))
                 .accessibilityLabel(L("recording.bar.countdown_help"))
+
+                // Запись системного звука (по умолчанию выкл)
+                Button(action: {
+                    settings.recordSystemAudio.toggle()
+                }) {
+                    Image(systemName: settings.recordSystemAudio ? "speaker.wave.2.fill" : "speaker.slash")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(settings.recordSystemAudio ? .white : .white.opacity(0.45))
+                        .frame(width: 32, height: 32)
+                        .background(settings.recordSystemAudio ? Color.blue.opacity(0.85) : Color.white.opacity(0.1))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help(L("settings.recording.system_audio"))
+                .accessibilityLabel(L("settings.recording.system_audio"))
+
+                // Запись микрофона (macOS 15+, по умолчанию выкл)
+                if #available(macOS 15.0, *) {
+                    Button(action: {
+                        settings.recordMicrophone.toggle()
+                    }) {
+                        Image(systemName: settings.recordMicrophone ? "mic.fill" : "mic.slash")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(settings.recordMicrophone ? .white : .white.opacity(0.45))
+                            .frame(width: 32, height: 32)
+                            .background(settings.recordMicrophone ? Color.blue.opacity(0.85) : Color.white.opacity(0.1))
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                    .help(L("settings.recording.microphone"))
+                    .accessibilityLabel(L("settings.recording.microphone"))
+                }
             }
             .fixedSize()
             

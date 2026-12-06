@@ -28,6 +28,7 @@ public struct ColorDropdown: View {
         }
         .buttonStyle(.plain)
         .help(L("editor.choose_color"))
+        .accessibilityLabel(L("editor.choose_color"))
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 8), count: 5), spacing: 8) {
                 ForEach(EditorPalette.colors, id: \.self) { color in
@@ -47,6 +48,7 @@ public struct ColorDropdown: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(L("editor.choose_color"))
                 }
             }
             .padding(14)

@@ -224,7 +224,7 @@ public final class ScreenCaptureService {
         config.height = targetHeight
         config.showsCursor = false
         config.scalesToFit = false
-        config.colorSpaceName = CGColorSpace.sRGB
+        config.colorSpaceName = preferredColorSpaceName(for: display)
 
         let cgImage = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         return NSImage(cgImage: cgImage, size: NSSize(width: localRect.width, height: localRect.height))
@@ -248,7 +248,7 @@ public final class ScreenCaptureService {
         config.height = max(1, Int(round(frameSize.height * displayScale)))
         config.showsCursor = false
         config.scalesToFit = false
-        config.colorSpaceName = CGColorSpace.sRGB
+        config.colorSpaceName = preferredColorSpaceName(for: display)
 
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
@@ -267,7 +267,7 @@ public final class ScreenCaptureService {
         config.width = max(1, Int(round(scWindow.frame.width * windowScale)))
         config.height = max(1, Int(round(scWindow.frame.height * windowScale)))
         config.showsCursor = false
-        config.colorSpaceName = CGColorSpace.sRGB
+        config.colorSpaceName = windowDisplay.map { preferredColorSpaceName(for: $0) } ?? CGColorSpace.sRGB
 
         let cgImage = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         return NSImage(cgImage: cgImage, size: NSSize(width: scWindow.frame.width, height: scWindow.frame.height))
@@ -299,6 +299,14 @@ public final class ScreenCaptureService {
             }
             return JustScreenshotWindowTitles.shouldExcludeFromCapture(window, currentPID: currentPID)
         }
+    }
+
+    nonisolated private static func preferredColorSpaceName(for display: SCDisplay) -> CFString {
+        let colorSpace = CGDisplayCopyColorSpace(display.displayID)
+        if colorSpace.isWideGamutRGB {
+            return CGColorSpace.displayP3
+        }
+        return CGColorSpace.sRGB
     }
 
     nonisolated private static func displayFrame(_ display: SCDisplay) -> CGRect {

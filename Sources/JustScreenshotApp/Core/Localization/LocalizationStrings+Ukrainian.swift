@@ -284,5 +284,16 @@ extension LocalizationCatalog {
         "permissions.grant": "Надати",
         "permissions.restart_app": "Перезапустити",
         "permissions.relaunch_hint": "Після увімкнення «Запису екрана» в Налаштуваннях macOS може знадобитися перезапуск програми.",
+        "settings.recording.record_keystrokes": "Записувати натискання клавіш",
+        "settings.recording.record_keystrokes_desc": "Зберігати клавіші для відеоредактора (введення паролів пропускається автоматично)",
+        "settings.recording.system_audio": "Записувати системний звук",
+        "settings.recording.system_audio_desc": "Захоплювати аудіо системи та програм під час запису екрана",
+        "settings.recording.microphone": "Записувати мікрофон",
+        "settings.recording.microphone_desc": "Захоплювати звук з мікрофона разом із відео (macOS 15+)",
+        "settings.recording.codec_with_audio": "Apple H.264 + AAC (MP4)",
+        "history.search_placeholder": "Пошук в історії…",
+        "history.empty_search_title": "Нічого не знайдено",
+        "history.empty_search_subtitle": "Змініть запит або скиньте фільтр",
+        "history.clear_search": "Очистити пошук",
     ]
 }

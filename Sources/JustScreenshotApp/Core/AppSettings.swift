@@ -59,6 +59,9 @@ public final class AppSettings {
         static let lastCapturedRect = "settings_last_captured_rect"
         static let recordingCountdown = "settings_recording_countdown"
         static let dimOutsideRecordingArea = "settings_dim_outside_recording"
+        static let recordKeystrokes = "settings_record_keystrokes"
+        static let recordSystemAudio = "settings_record_system_audio"
+        static let recordMicrophone = "settings_record_microphone"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -99,6 +102,21 @@ public final class AppSettings {
     /// Затемнять экран вокруг выбранной области записи
     public var dimOutsideRecordingArea: Bool {
         didSet { defaults.set(dimOutsideRecordingArea, forKey: Keys.dimOutsideRecordingArea) }
+    }
+
+    /// Записывать нажатия клавиш для пост-обработки в видеоредакторе (пароли автоматически пропускаются)
+    public var recordKeystrokes: Bool {
+        didSet { defaults.set(recordKeystrokes, forKey: Keys.recordKeystrokes) }
+    }
+
+    /// Записывать системный звук при видеозаписи
+    public var recordSystemAudio: Bool {
+        didSet { defaults.set(recordSystemAudio, forKey: Keys.recordSystemAudio) }
+    }
+
+    /// Записывать микрофон при видеозаписи (macOS 15+)
+    public var recordMicrophone: Bool {
+        didSet { defaults.set(recordMicrophone, forKey: Keys.recordMicrophone) }
     }
 
     // Горячие клавиши (Основной вариант + Альтернативный)
@@ -166,6 +184,9 @@ public final class AppSettings {
         self.lastCapturedRect = Self.loadRect(key: Keys.lastCapturedRect, defaults: defaults)
         self.recordingCountdownSeconds = defaults.object(forKey: Keys.recordingCountdown) as? Int ?? 0
         self.dimOutsideRecordingArea = defaults.object(forKey: Keys.dimOutsideRecordingArea) as? Bool ?? true
+        self.recordKeystrokes = defaults.object(forKey: Keys.recordKeystrokes) as? Bool ?? true
+        self.recordSystemAudio = defaults.object(forKey: Keys.recordSystemAudio) as? Bool ?? false
+        self.recordMicrophone = defaults.object(forKey: Keys.recordMicrophone) as? Bool ?? false
 
         self.shortcutArea = Self.loadShortcut(key: ShortcutAction.area.primaryKey, defaults: defaults) ?? DefaultShortcuts.area
         self.shortcutAreaAlt = Self.loadShortcut(key: ShortcutAction.area.altKey, defaults: defaults)

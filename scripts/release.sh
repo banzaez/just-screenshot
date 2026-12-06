@@ -145,6 +145,18 @@ echo -e "${BLUE}2. Сборка приложения (.app)...${NC}"
 APP_BUNDLE="Just Screenshot.app"
 ZIP_PATH="$PROJECT_ROOT/$ZIP_NAME"
 DMG_PATH="$PROJECT_ROOT/$DMG_NAME"
+NOTARY_PROFILE="${NOTARY_PROFILE:-}"
+
+# 2.1. Опциональная нотаризация .app перед упаковкой .zip
+if [ -n "$NOTARY_PROFILE" ]; then
+    echo -e "${BLUE}2.1. Нотаризация $APP_BUNDLE (профиль: $NOTARY_PROFILE)...${NC}"
+    NOTARY_APP_ZIP="$APPCAST_WORK_DIR/notary-app.zip"
+    ditto -c -k --keepParent "$APP_BUNDLE" "$NOTARY_APP_ZIP"
+    xcrun notarytool submit "$NOTARY_APP_ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun stapler staple "$APP_BUNDLE"
+else
+    echo -e "${YELLOW}ℹ️ NOTARY_PROFILE не задан — нотаризация Apple пропущена.${NC}"
+fi
 
 # 3. Упаковка в zip (для Sparkle) и dmg (установщик)
 echo -e "${BLUE}3. Упаковка в zip ($ZIP_NAME)...${NC}"
@@ -153,6 +165,12 @@ ditto -c -k --keepParent "$APP_BUNDLE" "$ZIP_PATH"
 
 echo -e "${BLUE}3.1. Создание DMG-установщика ($DMG_NAME)...${NC}"
 "$SCRIPT_DIR/build_dmg.sh" --skip-build --version "$NEW_VERSION" --output "$DMG_PATH"
+
+if [ -n "$NOTARY_PROFILE" ]; then
+    echo -e "${BLUE}3.2. Нотаризация DMG ($DMG_NAME)...${NC}"
+    xcrun notarytool submit "$DMG_PATH" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun stapler staple "$DMG_PATH"
+fi
 
 # 4. Обновление и подпись appcast.xml в изолированной директории
 echo -e "${BLUE}4. Генерация и Ed25519-подпись appcast.xml...${NC}"

@@ -284,5 +284,16 @@ extension LocalizationCatalog {
         "permissions.grant": "Autoriser",
         "permissions.restart_app": "Redémarrer",
         "permissions.relaunch_hint": "macOS peut nécessiter un redémarrage de l'app après l'activation de l'enregistrement d'écran.",
+        "settings.recording.record_keystrokes": "Enregistrer les frappes pour l'éditeur",
+        "settings.recording.record_keystrokes_desc": "Sauvegarder les touches pour l'incrustation vidéo (les champs de mot de passe sont ignorés)",
+        "settings.recording.system_audio": "Enregistrer l'audio système",
+        "settings.recording.system_audio_desc": "Capturer le son du système et des applications pendant l'enregistrement",
+        "settings.recording.microphone": "Enregistrer le microphone",
+        "settings.recording.microphone_desc": "Capturer l'entrée microphone avec la vidéo d'écran (macOS 15+)",
+        "settings.recording.codec_with_audio": "Apple H.264 + AAC (MP4)",
+        "history.search_placeholder": "Rechercher dans l'historique…",
+        "history.empty_search_title": "Aucun résultat",
+        "history.empty_search_subtitle": "Essayez un autre terme ou réinitialisez le filtre",
+        "history.clear_search": "Effacer la recherche",
     ]
 }

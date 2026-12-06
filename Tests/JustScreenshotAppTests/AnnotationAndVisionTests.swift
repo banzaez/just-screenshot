@@ -1,0 +1,206 @@
+import Testing
+import Foundation
+import AppKit
+import CoreImage
+@testable import JustScreenshotApp
+
+@Suite("Annotation Editor & Vision Tests", .serialized)
+struct AnnotationEditorAndVisionTests {
+
+    @Test @MainActor func testEditorUnsavedChangesTracking() {
+        let image = makeSolidNSImage(size: NSSize(width: 100, height: 100), color: .white)
+        let item = CapturedItem(image: image, rect: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let model = AnnotationEditorModel(capturedItem: item)
+        model.finishInitialLoading()
+        #expect(!model.hasUnsavedChanges)
+
+        model.commitItemsMutation { items in
+            items.append(AnnotationItem(tool: .arrow, startPoint: .zero, endPoint: CGPoint(x: 50, y: 50)))
+        }
+        #expect(model.hasUnsavedChanges)
+
+        model.markSaved()
+        #expect(!model.hasUnsavedChanges)
+    }
+
+    @Test @MainActor func testConfirmCloseSavesUnsavedEditsToHistory() {
+        let image = makeSolidNSImage(size: NSSize(width: 100, height: 100), color: .white)
+        let item = CapturedItem(image: image, rect: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let model = AnnotationEditorModel(capturedItem: item)
+        model.finishInitialLoading()
+
+        let windowManager = AppWindowManager.shared
+        let beforeIDs = Set(HistoryStore.shared.entries.map(\.id))
+        defer {
+            let afterIDs = HistoryStore.shared.entries.map(\.id)
+            for id in afterIDs where !beforeIDs.contains(id) {
+                HistoryStore.shared.delete(id: id)
+            }
+        }
+
+        let window = NSWindow()
+        let closedWithoutChanges = windowManager.confirmCloseIfNeeded(model: model, window: window)
+        #expect(closedWithoutChanges)
+        #expect(Set(HistoryStore.shared.entries.map(\.id)) == beforeIDs)
+
+        model.commitItemsMutation { items in
+            items.append(AnnotationItem(tool: .rectangle, startPoint: .zero, endPoint: CGPoint(x: 40, y: 40)))
+        }
+        #expect(model.hasUnsavedChanges)
+
+        let closedWithChanges = windowManager.confirmCloseIfNeeded(model: model, window: window)
+        #expect(closedWithChanges)
+        #expect(!model.hasUnsavedChanges)
+        #expect(HistoryStore.shared.entries.count == beforeIDs.count + 1)
+    }
+
+    @Test @MainActor func testSinglePassBackdropRendering() {
+        let size = NSSize(width: 200, height: 150)
+        let image = makeSolidNSImage(size: size, color: .red, scale: 2.0)
+
+        let item = AnnotationItem(tool: .arrow, startPoint: CGPoint(x: 10, y: 10), endPoint: CGPoint(x: 50, y: 50))
+        let rendered = AnnotationRenderer.render(
+            baseImage: image,
+            items: [item],
+            backdrop: .aurora,
+            padding: 30,
+            cornerRadius: 12,
+            shadowRadius: 16,
+            shadow: true
+        )
+
+        #expect(abs(rendered.size.width - 260) < 0.1)
+        #expect(abs(rendered.size.height - 210) < 0.1)
+    }
+
+    @Test @MainActor func testWindowFrameMockupRendering() {
+        let size = NSSize(width: 200, height: 100)
+        let image = makeSolidNSImage(size: size, color: .gray)
+
+        let rendered = AnnotationRenderer.render(
+            baseImage: image,
+            items: [],
+            backdrop: nil,
+            padding: 0,
+            cornerRadius: 10,
+            shadowRadius: 0,
+            shadow: false,
+            showWindowFrame: true
+        )
+
+        #expect(abs(rendered.size.width - 200) < 0.1)
+        #expect(abs(rendered.size.height - 130) < 0.1)
+    }
+
+    @Test @MainActor func testCropToolAndUnifiedChronologicalUndo() {
+        let size = NSSize(width: 100, height: 100)
+        let image = makeSolidNSImage(size: size, color: .white, scale: 2.0)
+
+        let item = CapturedItem(image: image, rect: CGRect(origin: .zero, size: size))
+        let model = AnnotationEditorModel(capturedItem: item)
+        model.finishInitialLoading()
+
+        model.appendItem(AnnotationItem(tool: .counter, startPoint: CGPoint(x: 35, y: 35), endPoint: CGPoint(x: 35, y: 35), counterNumber: model.nextCounterNumber))
+        #expect(model.nextCounterNumber == 2)
+
+        model.cropRect = CGRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5)
+        model.applyCrop()
+        #expect(abs(model.currentBaseImage.size.width - 50) < 0.5)
+        #expect(abs(model.currentBaseImage.size.height - 50) < 0.5)
+        #expect(abs(model.items[0].startPoint.x - 15) < 0.5)
+
+        let curved = AnnotationItem(tool: .curvedArrow, startPoint: CGPoint(x: 5, y: 5), endPoint: CGPoint(x: 40, y: 40), curveOffset: 36)
+        model.appendItem(curved)
+        model.duplicateSelected()
+        #expect(model.items.count == 3)
+        #expect(model.items[2].curveOffset == 36)
+
+        model.undo()
+        #expect(model.items.count == 2)
+        model.undo()
+        #expect(model.items.count == 1)
+        model.undo()
+        #expect(abs(model.currentBaseImage.size.width - 100) < 0.5)
+        #expect(abs(model.items[0].startPoint.x - 35) < 0.5)
+        model.undo()
+        #expect(model.items.isEmpty)
+        #expect(model.nextCounterNumber == 1)
+    }
+
+    @Test func testHollowShapeOutlineHitTesting() {
+        let hollowRect = AnnotationItem(
+            tool: .rectangle,
+            startPoint: CGPoint(x: 100, y: 100),
+            endPoint: CGPoint(x: 300, y: 300),
+            lineWidth: 4
+        )
+        #expect(hollowRect.contains(point: CGPoint(x: 100, y: 200), tolerance: 6))
+        #expect(!hollowRect.contains(point: CGPoint(x: 200, y: 200), tolerance: 6))
+
+        let hollowEllipse = AnnotationItem(
+            tool: .ellipse,
+            startPoint: CGPoint(x: 100, y: 100),
+            endPoint: CGPoint(x: 300, y: 300),
+            lineWidth: 4
+        )
+        #expect(hollowEllipse.contains(point: CGPoint(x: 200, y: 100), tolerance: 6))
+        #expect(!hollowEllipse.contains(point: CGPoint(x: 200, y: 200), tolerance: 6))
+    }
+
+    @Test @MainActor func testQRCodeDetection() async throws {
+        let filter = try #require(CIFilter(name: "CIQRCodeGenerator"))
+        let payload = "https://justscreenshot.app"
+        filter.setValue(payload.data(using: .utf8), forKey: "inputMessage")
+        let output = try #require(filter.outputImage)
+
+        let rep = NSCIImageRep(ciImage: output)
+        let qrImage = NSImage(size: NSSize(width: 120, height: 120))
+        qrImage.addRepresentation(rep)
+
+        let detected = await TextRecognizer.detectQRCodes(in: qrImage)
+        #expect(detected.contains(payload))
+    }
+
+    @Test @MainActor func testTextRecognizerRetinaPointCoordinates() async {
+        let pointSize = NSSize(width: 420, height: 110)
+        let retinaImage = makeTextNSImage(text: "Contact: alice@example.com", pointSize: pointSize, scale: 2.0)
+
+        let regions = await TextRecognizer.findSensitiveRegions(in: retinaImage)
+        #expect(!regions.isEmpty)
+        for rect in regions {
+            #expect(rect.minX >= 0 && rect.maxX <= pointSize.width + 0.5)
+            #expect(rect.minY >= 0 && rect.maxY <= pointSize.height + 0.5)
+        }
+    }
+
+    @Test @MainActor func testPinnedWindowClickThroughAndUnlock() throws {
+        let size = NSSize(width: 100, height: 100)
+        let image = makeSolidNSImage(size: size, color: .white)
+        let testID = UUID()
+
+        let wm = AppWindowManager.shared
+        wm.pin(image: image, id: testID)
+
+        let pinEntry = try #require(wm.windowRegistry.pins.first)
+        let pinID = pinEntry.key
+        let window = pinEntry.value.managed.window
+        defer { wm.closePin(id: pinID) }
+
+        wm.setPinClickThrough(id: pinID, isLocked: true)
+        #expect(wm.hasLockedPins)
+        #expect(pinEntry.value.state.isClickThrough)
+        #expect(window.ignoresMouseEvents == true)
+
+        wm.unlockAllPins()
+        #expect(!wm.hasLockedPins)
+        #expect(!pinEntry.value.state.isClickThrough)
+        #expect(window.ignoresMouseEvents == false)
+    }
+
+    @Test func testOCRShortcutDefaults() {
+        let ocrShortcut = AppSettings.DefaultShortcuts.ocr
+        #expect(ocrShortcut.keyCode == 22)
+        #expect(ocrShortcut.keyChar == "6")
+        #expect(ocrShortcut.modifiers == AppSettings.DefaultShortcuts.repeatMod)
+    }
+}

@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/banzaez/just-screenshot/releases"><img src="https://img.shields.io/github/v/release/banzaez/just-screenshot?color=34C759&label=Latest%20Release" alt="Release Version"></a>
   <img src="https://img.shields.io/badge/macOS-14.0%2B%20Sonoma%20%7C%2015.0%2B%20Sequoia-007AFF?logo=apple" alt="macOS 14+">
-  <img src="https://img.shields.io/badge/Swift-6.0-F05138?logo=swift" alt="Swift 6">
+  <img src="https://img.shields.io/badge/Swift-6.2-F05138?logo=swift" alt="Swift 6.2">
   <img src="https://img.shields.io/badge/Architecture-Universal%20(Apple%20Silicon%20%2F%20Intel)-5856D6" alt="Universal Architecture">
   <img src="https://img.shields.io/badge/Privacy-100%25%20On--Device-34C759" alt="100% On-Device Privacy">
   <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License">
@@ -121,7 +121,7 @@ All shortcuts are globally registered and fully configurable in **Settings → H
 | **Screen Recording** | <kbd>⌘</kbd> + <kbd>⇧</kbd> + <kbd>3</kbd> | Customizable | Start/stop ScreenCaptureKit video recording |
 | **Repeat Last Capture** | <kbd>⌘</kbd> + <kbd>⌥</kbd> + <kbd>5</kbd> | Customizable | Instantly capture previous region |
 | **Text Capture (OCR)** | <kbd>⌘</kbd> + <kbd>⌥</kbd> + <kbd>6</kbd> | Customizable | Extract text from region directly to clipboard |
-| **Capture History** | <kbd>⌘</kbd> + <kbd>⇧</kbd> + <kbd>H</kbd> | Customizable | Open searchable capture library |
+| **Capture History** | *Not set by default* | Customizable | Open searchable capture library |
 
 ---
 
@@ -150,7 +150,7 @@ All shortcuts are globally registered and fully configurable in **Settings → H
 ## 🛠️ Building from Source
 
 ### Prerequisites
-- Xcode 15.0+ or Command Line Tools for Xcode with Swift 6.0+
+- Xcode 26.0+ or Command Line Tools with Swift 6.2+
 
 ### Developer Control Center
 
@@ -170,8 +170,9 @@ make menu
 make run
 # (Compiles in release mode and launches "Just Screenshot.app")
 
-# Build the standalone macOS App Bundle
+# Build the standalone macOS App Bundle (native arch or Universal Binary)
 make build
+./scripts/build.sh --universal
 
 # Run Swift unit tests
 make test
@@ -179,7 +180,7 @@ make test
 # Verify code signing certificates and Sparkle keys
 make status
 
-# Execute automated release pipeline (DMG, Sparkle Appcast, signing)
+# Execute automated release pipeline (DMG, Sparkle Appcast, signing, optional Apple notarization via NOTARY_PROFILE)
 make release
 ```
 
@@ -217,6 +218,7 @@ just-screenshot/
 Just Screenshot was architected with a strict privacy guarantee:
 - **Zero Network Activity**: The app makes zero external network requests, except when you explicitly check for software updates via Sparkle.
 - **Zero Analytics**: No telemetry, crash reporters, or behavioral tracking libraries are bundled.
+- **Keystroke Privacy**: Keystroke recording automatically skips macOS secure text input fields (passwords) and can be disabled anytime in **Settings → Recording**.
 - **Local Storage**: Captures and history reside entirely in your local directories (`~/Movies` or user-defined folders).
 
 ---

@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import CoreGraphics
+import Carbon
 
 /// Фильтр отображаемых нажатий клавиш
 public enum KeystrokeDisplayFilter: String, CaseIterable, Identifiable, Codable, Sendable {
@@ -254,6 +255,7 @@ public final class KeystrokeTrackRecorder {
 
     private func record(event: NSEvent) {
         guard isRecording, !isPaused, let startUptime else { return }
+        guard !IsSecureEventInputEnabled() else { return }
         guard let text = KeystrokeFormatter.format(event: event) else { return }
 
         let rawElapsed = max(0, ProcessInfo.processInfo.systemUptime - startUptime - totalPausedDuration)

@@ -39,6 +39,8 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
     private var stream: SCStream?
     private var assetWriter: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
+    private var audioInput: AVAssetWriterInput?
+    private var microphoneInput: AVAssetWriterInput?
     private var pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor?
 
     private var isStarting = false
@@ -48,6 +50,8 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
     private var recordingStartTime: CMTime?
     private var pauseStartTime: CMTime?
     private var lastAppendedPTS: CMTime?
+    private var lastAppendedAudioPTS: CMTime?
+    private var lastAppendedMicPTS: CMTime?
     private var appendedFrameCount = 0
     private var totalPausedDuration: CMTime = .zero
     private var _onUnexpectedStop: (@Sendable (Error) -> Void)?
@@ -61,8 +65,13 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
         super.init()
     }
 
-    /// Запуск записи выбранной области экрана
-    public func startRecording(rect: CGRect, destinationURL: URL) async throws {
+    /// Запуск записи выбранной области экрана (с опциональной записью системного звука и микрофона)
+    public func startRecording(
+        rect: CGRect,
+        destinationURL: URL,
+        capturesAudio: Bool = false,
+        captureMicrophone: Bool = false
+    ) async throws {
         enum StartGate {
             case busy
             case needsCancelFirst
@@ -134,6 +143,16 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
         config.height = targetHeight % 2 == 0 ? targetHeight : targetHeight + 1
         config.showsCursor = true
         config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.capturesAudio = capturesAudio
+        if capturesAudio {
+            config.sampleRate = 48_000
+            config.channelCount = 2
+        }
+        var micEnabled = false
+        if #available(macOS 15.0, *), captureMicrophone {
+            config.captureMicrophone = true
+            micEnabled = true
+        }
 
         // Настройка AVAssetWriter
         if FileManager.default.fileExists(atPath: destinationURL.path) {
@@ -170,6 +189,33 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
         }
         writer.add(input)
 
+        let aacSettings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 48_000,
+            AVNumberOfChannelsKey: 2,
+            AVEncoderBitRateKey: 192_000
+        ]
+
+        var systemAudioWriterInput: AVAssetWriterInput?
+        if capturesAudio {
+            let sysInput = AVAssetWriterInput(mediaType: .audio, outputSettings: aacSettings)
+            sysInput.expectsMediaDataInRealTime = true
+            if writer.canAdd(sysInput) {
+                writer.add(sysInput)
+                systemAudioWriterInput = sysInput
+            }
+        }
+
+        var micWriterInput: AVAssetWriterInput?
+        if micEnabled {
+            let micInput = AVAssetWriterInput(mediaType: .audio, outputSettings: aacSettings)
+            micInput.expectsMediaDataInRealTime = true
+            if writer.canAdd(micInput) {
+                writer.add(micInput)
+                micWriterInput = micInput
+            }
+        }
+
         guard writer.startWriting() else {
             throw writer.error ?? ScreenRecorderError.failedToStartWriting
         }
@@ -180,10 +226,14 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
             self.outputURL = destinationURL
             self.assetWriter = writer
             self.videoInput = input
+            self.audioInput = systemAudioWriterInput
+            self.microphoneInput = micWriterInput
             self.pixelBufferAdaptor = adaptor
             self.recordingStartTime = nil
             self.pauseStartTime = nil
             self.lastAppendedPTS = nil
+            self.lastAppendedAudioPTS = nil
+            self.lastAppendedMicPTS = nil
             self.appendedFrameCount = 0
             self.totalPausedDuration = .zero
             self.isPaused = false
@@ -196,6 +246,12 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
         // Запуск потока ScreenCaptureKit с отказоустойчивым откатом при ошибке
         do {
             try scStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: recordingQueue)
+            if systemAudioWriterInput != nil {
+                try scStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: recordingQueue)
+            }
+            if #available(macOS 15.0, *), micWriterInput != nil {
+                try scStream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: recordingQueue)
+            }
             try await scStream.startCapture()
         } catch {
             await cancelRecording()
@@ -253,20 +309,28 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
         let finalizeContext: (writer: AVAssetWriter?, url: URL?, frameCount: Int) = recordingQueue.sync {
             let writer = self.assetWriter
             let input = self.videoInput
+            let sysAudio = self.audioInput
+            let micAudio = self.microphoneInput
             let url = self.outputURL
             let frameCount = self.appendedFrameCount
             if frameCount > 0 {
                 input?.markAsFinished()
+                sysAudio?.markAsFinished()
+                micAudio?.markAsFinished()
             } else {
                 writer?.cancelWriting()
             }
             self.assetWriter = nil
             self.videoInput = nil
+            self.audioInput = nil
+            self.microphoneInput = nil
             self.pixelBufferAdaptor = nil
             self.outputURL = nil
             self.recordingStartTime = nil
             self.pauseStartTime = nil
             self.lastAppendedPTS = nil
+            self.lastAppendedAudioPTS = nil
+            self.lastAppendedMicPTS = nil
             self.appendedFrameCount = 0
             self.totalPausedDuration = .zero
             return (writer, url, frameCount)
@@ -328,10 +392,14 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
             }
             self.assetWriter = nil
             self.videoInput = nil
+            self.audioInput = nil
+            self.microphoneInput = nil
             self.pixelBufferAdaptor = nil
             self.recordingStartTime = nil
             self.pauseStartTime = nil
             self.lastAppendedPTS = nil
+            self.lastAppendedAudioPTS = nil
+            self.lastAppendedMicPTS = nil
             self.appendedFrameCount = 0
             self.totalPausedDuration = .zero
             self.isRecording = false
@@ -357,10 +425,14 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
             self.assetWriter?.cancelWriting()
             self.assetWriter = nil
             self.videoInput = nil
+            self.audioInput = nil
+            self.microphoneInput = nil
             self.pixelBufferAdaptor = nil
             self.recordingStartTime = nil
             self.pauseStartTime = nil
             self.lastAppendedPTS = nil
+            self.lastAppendedAudioPTS = nil
+            self.lastAppendedMicPTS = nil
             self.appendedFrameCount = 0
             self.totalPausedDuration = .zero
             let url = self.outputURL
@@ -378,9 +450,23 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
     // MARK: - SCStreamOutput
 
     public func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen else { return }
         guard isRecording, !isPaused, let writer = assetWriter, writer.status == .writing else { return }
 
+        switch type {
+        case .screen:
+            handleScreenSampleBuffer(sampleBuffer, writer: writer)
+        case .audio:
+            appendAudioSampleBuffer(sampleBuffer, to: audioInput, lastPTS: &lastAppendedAudioPTS, writer: writer)
+        case .microphone:
+            if #available(macOS 15.0, *) {
+                appendAudioSampleBuffer(sampleBuffer, to: microphoneInput, lastPTS: &lastAppendedMicPTS, writer: writer)
+            }
+        @unknown default:
+            break
+        }
+    }
+
+    private func handleScreenSampleBuffer(_ sampleBuffer: CMSampleBuffer, writer: AVAssetWriter) {
         // Игнорируем неполные/пустые системные буферы (idle / suspended / blank)
         if let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[String: Any]],
            let statusRaw = attachments.first?[SCStreamFrameInfo.status.rawValue] as? Int,
@@ -411,5 +497,65 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
                 AppLogger.recording.error("ScreenRecorderService frame append error: \(err.localizedDescription, privacy: .public)")
             }
         }
+    }
+
+    private func appendAudioSampleBuffer(
+        _ sampleBuffer: CMSampleBuffer,
+        to input: AVAssetWriterInput?,
+        lastPTS: inout CMTime?,
+        writer: AVAssetWriter
+    ) {
+        guard let input, let startTime = recordingStartTime, input.isReadyForMoreMediaData else { return }
+        guard CMSampleBufferDataIsReady(sampleBuffer) else { return }
+
+        let adjustedBuffer: CMSampleBuffer
+        if CMTimeCompare(totalPausedDuration, .zero) == 0 {
+            adjustedBuffer = sampleBuffer
+        } else if let shifted = shiftSampleBufferTiming(sampleBuffer, by: CMTimeMultiply(totalPausedDuration, multiplier: -1)) {
+            adjustedBuffer = shifted
+        } else {
+            return
+        }
+
+        let pts = CMSampleBufferGetPresentationTimeStamp(adjustedBuffer)
+        guard CMTimeCompare(pts, startTime) >= 0 else { return }
+        if let prev = lastPTS, CMTimeCompare(pts, prev) <= 0 {
+            return
+        }
+
+        if input.append(adjustedBuffer) {
+            lastPTS = pts
+        } else if let err = writer.error {
+            AppLogger.recording.error("ScreenRecorderService audio append error: \(err.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func shiftSampleBufferTiming(_ sampleBuffer: CMSampleBuffer, by offset: CMTime) -> CMSampleBuffer? {
+        var count: CMItemCount = 0
+        guard CMSampleBufferGetSampleTimingInfoArray(sampleBuffer, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count) == noErr,
+              count > 0 else {
+            return nil
+        }
+        var timingInfo = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: count)
+        guard CMSampleBufferGetSampleTimingInfoArray(sampleBuffer, entryCount: count, arrayToFill: &timingInfo, entriesNeededOut: &count) == noErr else {
+            return nil
+        }
+        for i in 0..<count {
+            if timingInfo[i].decodeTimeStamp.isValid {
+                timingInfo[i].decodeTimeStamp = CMTimeAdd(timingInfo[i].decodeTimeStamp, offset)
+            }
+            if timingInfo[i].presentationTimeStamp.isValid {
+                timingInfo[i].presentationTimeStamp = CMTimeAdd(timingInfo[i].presentationTimeStamp, offset)
+            }
+        }
+        var shifted: CMSampleBuffer?
+        let status = CMSampleBufferCreateCopyWithNewTiming(
+            allocator: kCFAllocatorDefault,
+            sampleBuffer: sampleBuffer,
+            sampleTimingEntryCount: count,
+            sampleTimingArray: &timingInfo,
+            sampleBufferOut: &shifted
+        )
+        return status == noErr ? shifted : nil
     }
 }

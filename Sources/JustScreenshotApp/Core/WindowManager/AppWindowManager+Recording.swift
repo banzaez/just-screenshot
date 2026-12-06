@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import ScreenCaptureKit
 
 extension AppWindowManager {
@@ -321,7 +322,25 @@ extension AppWindowManager {
         }
 
         do {
-            try await ScreenRecorderService.shared.startRecording(rect: quartzRect, destinationURL: outputURL)
+            let wantsSystemAudio = AppSettings.shared.recordSystemAudio
+            var wantsMicrophone = false
+            if #available(macOS 15.0, *), AppSettings.shared.recordMicrophone {
+                switch AVCaptureDevice.authorizationStatus(for: .audio) {
+                case .authorized:
+                    wantsMicrophone = true
+                case .notDetermined:
+                    wantsMicrophone = await AVCaptureDevice.requestAccess(for: .audio)
+                default:
+                    AppLogger.recording.warning("Microphone access not granted; continuing recording without microphone.")
+                }
+            }
+
+            try await ScreenRecorderService.shared.startRecording(
+                rect: quartzRect,
+                destinationURL: outputURL,
+                capturesAudio: wantsSystemAudio,
+                captureMicrophone: wantsMicrophone
+            )
             guard recordingPhase == .starting else {
                 await ScreenRecorderService.shared.cancelRecording()
                 cleanupRecordingSession()
@@ -329,7 +348,9 @@ extension AppWindowManager {
             }
 
             CursorTrackRecorder.shared.start(recordingRect: appKitRect)
-            KeystrokeTrackRecorder.shared.start()
+            if AppSettings.shared.recordKeystrokes {
+                KeystrokeTrackRecorder.shared.start()
+            }
             recordingPhase = .recording
             isRecordingPaused = false
             recordingDuration = 0

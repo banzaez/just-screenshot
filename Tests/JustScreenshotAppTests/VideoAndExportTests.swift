@@ -1,0 +1,143 @@
+import Testing
+import Foundation
+import AVFoundation
+import CoreGraphics
+import ImageIO
+@testable import JustScreenshotApp
+
+@Suite("End-to-End Video & Animated Export Tests")
+struct VideoAndAnimatedExportTests {
+
+    @Test @MainActor func testMP4ExportWithCropBlurAndSmartZoom() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("VideoExportE2E-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let sourceURL = tempDir.appendingPathComponent("src.mp4")
+        let destURL = tempDir.appendingPathComponent("out.mp4")
+        try await writeSyntheticMP4(to: sourceURL, width: 160, height: 120, fps: 15, durationSeconds: 1.0)
+
+        let blurAnno = VideoAnnotationItem(
+            type: .blur,
+            rect: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+        )
+        let options = VideoExportOptions(
+            trimStart: 0.0,
+            trimEnd: 1.0,
+            playbackRate: 1.0,
+            cropRect: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5),
+            gifFPS: 15,
+            annotations: [blurAnno],
+            smartZoom: true,
+            smartZoomScale: .subtle
+        )
+
+        try await VideoExportService.shared.exportVideo(
+            sourceURL: sourceURL,
+            destinationURL: destURL,
+            options: options,
+            progressHandler: { _ in }
+        )
+
+        let outAsset = AVURLAsset(url: destURL)
+        let outTrack = try #require(try await outAsset.loadTracks(withMediaType: .video).first)
+        let outNaturalSize = try await outTrack.load(.naturalSize)
+        #expect(Int(outNaturalSize.width.rounded()) == 80)
+        #expect(Int(outNaturalSize.height.rounded()) == 60)
+
+        let generator = AVAssetImageGenerator(asset: outAsset)
+        generator.appliesPreferredTrackTransform = true
+        let frameCG = try await generator.image(at: .zero).image
+        let sampler = ScreenPixelSampler(image: frameCG)
+        let centerHex = sampler.getPixelHex(
+            at: CGPoint(x: Double(frameCG.width) / 2.0, y: Double(frameCG.height) / 2.0),
+            viewBounds: CGRect(x: 0, y: 0, width: frameCG.width, height: frameCG.height)
+        )
+        #expect(centerHex != "#FF0000" && centerHex != "#0000FF")
+    }
+
+    @Test func testMP4ExportShortClipAndInPlaceOverwrite() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("VideoShortOverwrite-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let clipURL = tempDir.appendingPathComponent("short.mp4")
+        try await writeSyntheticMP4(to: clipURL, width: 160, height: 120, fps: 15, durationSeconds: 0.35)
+
+        let options = VideoExportOptions(
+            playbackRate: 1.0,
+            cropRect: CGRect(x: 0.0, y: 0.0, width: 0.5, height: 0.5),
+            smartZoom: true
+        )
+
+        try await VideoExportService.shared.exportVideo(
+            sourceURL: clipURL,
+            destinationURL: clipURL,
+            options: options,
+            progressHandler: { _ in }
+        )
+
+        let outAsset = AVURLAsset(url: clipURL)
+        let outTrack = try #require(try await outAsset.loadTracks(withMediaType: .video).first)
+        let size = try await outTrack.load(.naturalSize)
+        #expect(Int(size.width.rounded()) == 80)
+        #expect(Int(size.height.rounded()) == 60)
+    }
+
+    @Test func testGIFAndWebPExportEndToEnd() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("AnimatedExportE2E-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let sourceURL = tempDir.appendingPathComponent("src.mp4")
+        let gifURL = tempDir.appendingPathComponent("out.gif")
+        let webpURL = tempDir.appendingPathComponent("out.webp")
+        try await writeSyntheticMP4(to: sourceURL, width: 160, height: 120, fps: 15, durationSeconds: 0.8)
+
+        let options = VideoExportOptions(
+            trimStart: 0.0,
+            trimEnd: 0.8,
+            playbackRate: 1.5,
+            cropRect: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5),
+            gifFPS: 10
+        )
+
+        try await VideoExportService.shared.exportGIF(
+            sourceURL: sourceURL,
+            destinationURL: gifURL,
+            options: options,
+            progressHandler: { _ in }
+        )
+
+        let gifSource = try #require(CGImageSourceCreateWithURL(gifURL as CFURL, nil))
+        let frameCount = CGImageSourceGetCount(gifSource)
+        #expect(frameCount >= 2)
+        let firstGifFrame = try #require(CGImageSourceCreateImageAtIndex(gifSource, 0, nil))
+        #expect(firstGifFrame.width == 80)
+        #expect(firstGifFrame.height == 60)
+
+        try await VideoExportService.shared.exportWebP(
+            sourceURL: sourceURL,
+            destinationURL: webpURL,
+            options: options,
+            progressHandler: { _ in }
+        )
+
+        let webpData = try Data(contentsOf: webpURL)
+        #expect(webpData.count > 20)
+        #expect(String(data: webpData.prefix(4), encoding: .ascii) == "RIFF")
+        #expect(String(data: webpData.subdata(in: 8..<12), encoding: .ascii) == "WEBP")
+    }
+
+    @Test @MainActor func testRecordingPhaseAndRecorderIdleCancel() async throws {
+        let manager = AppWindowManager.shared
+        #expect(manager.recordingPhase == .idle)
+        #expect(!manager.isRecording)
+        #expect(!manager.isRecordingPreparing)
+
+        // Отмена в состоянии idle не должна приводить к ошибкам
+        await ScreenRecorderService.shared.cancelRecording()
+        let stopped = try await ScreenRecorderService.shared.stopRecording()
+        #expect(stopped == nil)
+    }
+}

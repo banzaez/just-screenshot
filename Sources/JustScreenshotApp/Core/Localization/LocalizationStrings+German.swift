@@ -284,5 +284,16 @@ extension LocalizationCatalog {
         "permissions.grant": "Erlauben",
         "permissions.restart_app": "Neu starten",
         "permissions.relaunch_hint": "Nach dem Aktivieren der Bildschirmaufnahme ist ggf. ein Neustart der App nötig.",
+        "settings.recording.record_keystrokes": "Tastatureingaben für Editor aufzeichnen",
+        "settings.recording.record_keystrokes_desc": "Tastenanschläge für das Video-Overlay speichern (Passwortfelder werden automatisch übersprungen)",
+        "settings.recording.system_audio": "Systemaudio aufnehmen",
+        "settings.recording.system_audio_desc": "System- und App-Audio während der Bildschirmaufnahme mitschneiden",
+        "settings.recording.microphone": "Mikrofon aufnehmen",
+        "settings.recording.microphone_desc": "Mikrofoneingang zusammen mit dem Bildschirmvideo aufnehmen (macOS 15+)",
+        "settings.recording.codec_with_audio": "Apple H.264 + AAC (MP4)",
+        "history.search_placeholder": "Verlauf durchsuchen…",
+        "history.empty_search_title": "Nichts gefunden",
+        "history.empty_search_subtitle": "Suchbegriff ändern oder Filter zurücksetzen",
+        "history.clear_search": "Suche löschen",
     ]
 }

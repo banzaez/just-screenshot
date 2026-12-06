@@ -21,11 +21,13 @@ fi
 APP_VERSION="${VERSION:-1.4.4}"
 APP_BUILD="${BUILD:-1}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
+BUILD_UNIVERSAL="${BUILD_UNIVERSAL:-false}"
 
 RUN_AFTER_BUILD=false
 for arg in "$@"; do
     case "$arg" in
         --run|-r) RUN_AFTER_BUILD=true ;;
+        --universal|-u) BUILD_UNIVERSAL=true ;;
         *)
             echo "❌ Неизвестный аргумент: $arg" >&2
             exit 1
@@ -34,21 +36,39 @@ for arg in "$@"; do
 done
 
 echo "🔨 Сборка релизного бинарника v$APP_VERSION ($APP_BUILD)..."
-swift build -c release
-
-BIN_DIR="$(swift build -c release --show-bin-path)"
-EXECUTABLE_PATH="$BIN_DIR/JustScreenshotApp"
-if [ ! -f "$EXECUTABLE_PATH" ]; then
-    echo "❌ Релизный бинарник не найден: $EXECUTABLE_PATH" >&2
-    exit 1
+if [ "$BUILD_UNIVERSAL" = true ]; then
+    echo "🌐 Режим Universal Binary (arm64 + x86_64)..."
+    swift build -c release --arch arm64
+    swift build -c release --arch x86_64
+    ARM64_BIN_DIR="$(swift build -c release --arch arm64 --show-bin-path)"
+    X86_BIN_DIR="$(swift build -c release --arch x86_64 --show-bin-path)"
+    BIN_DIR="$ARM64_BIN_DIR"
+    ARM64_EXEC="$ARM64_BIN_DIR/JustScreenshotApp"
+    X86_EXEC="$X86_BIN_DIR/JustScreenshotApp"
+    if [ ! -f "$ARM64_EXEC" ] || [ ! -f "$X86_EXEC" ]; then
+        echo "❌ Один из бинарников Universal Binary не найден" >&2
+        exit 1
+    fi
+else
+    swift build -c release
+    BIN_DIR="$(swift build -c release --show-bin-path)"
+    EXECUTABLE_PATH="$BIN_DIR/JustScreenshotApp"
+    if [ ! -f "$EXECUTABLE_PATH" ]; then
+        echo "❌ Релизный бинарник не найден: $EXECUTABLE_PATH" >&2
+        exit 1
+    fi
 fi
 
 echo "📦 Создание macOS App Bundle ($BUNDLE_DIR)..."
 rm -rf "$BUNDLE_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR" "$FRAMEWORKS_DIR"
 
-# Копируем бинарник и иконку
-cp "$EXECUTABLE_PATH" "$MACOS_DIR/$APP_NAME"
+# Копируем бинарник (или объединяем через lipo) и иконку
+if [ "$BUILD_UNIVERSAL" = true ]; then
+    lipo -create "$ARM64_EXEC" "$X86_EXEC" -output "$MACOS_DIR/$APP_NAME"
+else
+    cp "$EXECUTABLE_PATH" "$MACOS_DIR/$APP_NAME"
+fi
 APP_ICON="Sources/JustScreenshotApp/Resources/AppIcon.icns"
 if [ -f "$APP_ICON" ]; then
     cp "$APP_ICON" "$RESOURCES_DIR/AppIcon.icns"
@@ -96,10 +116,29 @@ cat <<EOF > "$CONTENTS_DIR/Info.plist"
     <string>$APP_BUILD</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.productivity</string>
     <key>LSUIElement</key>
     <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright © 2026 Just Screenshot. All rights reserved.</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>ru</string>
+        <string>uk</string>
+        <string>de</string>
+        <string>fr</string>
+        <string>es</string>
+        <string>zh-Hans</string>
+        <string>ja</string>
+    </array>
     <key>NSScreenCaptureUsageDescription</key>
     <string>Just Screenshot requires screen recording access to capture screenshots and record video of your screen.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Just Screenshot requires microphone access when microphone audio recording is enabled.</string>
     <key>SUFeedURL</key>
     <string>https://raw.githubusercontent.com/banzaez/just-screenshot/main/appcast.xml</string>
     <key>SUPublicEDKey</key>
@@ -113,7 +152,11 @@ EOF
 sign_item() {
     local identity="$1"
     local target="$2"
-    codesign --force --sign "$identity" "$target"
+    if [[ "$identity" == Developer\ ID\ Application* ]]; then
+        codesign --force --options runtime --timestamp --sign "$identity" "$target"
+    else
+        codesign --force --sign "$identity" "$target"
+    fi
 }
 
 echo "✍️ Подписание фреймворков и пакета (inside-out)..."

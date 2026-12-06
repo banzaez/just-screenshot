@@ -64,6 +64,7 @@ public struct VideoEditorToolbarView: View {
             .buttonStyle(.plain)
             .fixedSize()
             .help(L("video_editor.crop_help"))
+            .accessibilityLabel(L("video_editor.crop_help"))
 
             // Размытие конфиденциальных данных (Blur / Redact) с выбором стиля и плотности
             HStack(spacing: 0) {
@@ -134,6 +135,7 @@ public struct VideoEditorToolbarView: View {
             )
             .fixedSize()
             .help(L("video_editor.blur_help"))
+            .accessibilityLabel(L("video_editor.blur_help"))
 
             // Умный зум на курсор (Smart Zoom / Camera Follow) с настройками
             HStack(spacing: 0) {
@@ -226,6 +228,7 @@ public struct VideoEditorToolbarView: View {
             )
             .fixedSize()
             .help(L("video_editor.smart_zoom_help"))
+            .accessibilityLabel(L("video_editor.smart_zoom_help"))
 
             // Постпроцессинг нажатых клавиш (Keystrokes HUD) с настройками
             HStack(spacing: 0) {
@@ -327,6 +330,7 @@ public struct VideoEditorToolbarView: View {
             )
             .fixedSize()
             .help(L("video_editor.keystrokes_help"))
+            .accessibilityLabel(L("video_editor.keystrokes_help"))
 
             // Постпроцессинг подсветки кликов мыши (Click Ripples)
             Button {
@@ -351,6 +355,7 @@ public struct VideoEditorToolbarView: View {
             .buttonStyle(.plain)
             .fixedSize()
             .help(L("video_editor.clicks_help"))
+            .accessibilityLabel(L("video_editor.clicks_help"))
 
             // Скорость воспроизведения
             Menu {
@@ -402,6 +407,7 @@ public struct VideoEditorToolbarView: View {
                     .buttonStyle(.plain)
                     .fixedSize()
                     .help(L("history.delete_button"))
+                    .accessibilityLabel(L("history.delete_button"))
 
                     Divider()
                         .frame(height: 18)
@@ -421,6 +427,7 @@ public struct VideoEditorToolbarView: View {
                 .buttonStyle(.plain)
                 .fixedSize()
                 .help(L("editor.copy"))
+                .accessibilityLabel(L("editor.copy"))
 
                 Button(action: onExportWebP) {
                     HStack(spacing: 5) {
@@ -442,6 +449,7 @@ public struct VideoEditorToolbarView: View {
                 .buttonStyle(.plain)
                 .fixedSize()
                 .help(L("video_editor.export_webp_help"))
+                .accessibilityLabel(L("video_editor.export_webp_help"))
 
                 Button(action: onExportGIF) {
                     HStack(spacing: 5) {
@@ -463,6 +471,7 @@ public struct VideoEditorToolbarView: View {
                 .buttonStyle(.plain)
                 .fixedSize()
                 .help(L("video_editor.export_gif_help"))
+                .accessibilityLabel(L("video_editor.export_gif_help"))
 
                 Button(action: onExportMP4) {
                     HStack(spacing: 6) {
@@ -484,6 +493,7 @@ public struct VideoEditorToolbarView: View {
                 .buttonStyle(.plain)
                 .fixedSize()
                 .help(L("video_editor.save_mp4_help"))
+                .accessibilityLabel(L("video_editor.save_mp4_help"))
             }
             .fixedSize()
         }

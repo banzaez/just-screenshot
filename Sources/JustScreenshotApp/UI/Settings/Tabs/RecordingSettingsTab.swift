@@ -20,6 +20,32 @@ struct RecordingSettingsTab: View {
                         isOn: $settings.showFloatingBarDuringRecording
                     )
 
+                    GlassDivider()
+
+                    GlassToggleRow(
+                        title: L("settings.recording.record_keystrokes"),
+                        subtitle: L("settings.recording.record_keystrokes_desc"),
+                        isOn: $settings.recordKeystrokes
+                    )
+
+                    GlassDivider()
+
+                    GlassToggleRow(
+                        title: L("settings.recording.system_audio"),
+                        subtitle: L("settings.recording.system_audio_desc"),
+                        isOn: $settings.recordSystemAudio
+                    )
+
+                    if #available(macOS 15.0, *) {
+                        GlassDivider()
+
+                        GlassToggleRow(
+                            title: L("settings.recording.microphone"),
+                            subtitle: L("settings.recording.microphone_desc"),
+                            isOn: $settings.recordMicrophone
+                        )
+                    }
+
                     if !permissions.accessibilityGranted {
                         GlassDivider()
 
@@ -65,7 +91,12 @@ struct RecordingSettingsTab: View {
                     )
 
                     VStack(spacing: 10) {
-                        formatRow(title: L("settings.recording.codec_label"), value: "Apple H.264 (MP4)")
+                        formatRow(
+                            title: L("settings.recording.codec_label"),
+                            value: (settings.recordSystemAudio || settings.recordMicrophone)
+                                ? L("settings.recording.codec_with_audio")
+                                : "Apple H.264 (MP4)"
+                        )
                         GlassDivider()
                         formatRow(title: L("settings.recording.cursor_label"), value: L("settings.recording.cursor_enabled"))
                         GlassDivider()

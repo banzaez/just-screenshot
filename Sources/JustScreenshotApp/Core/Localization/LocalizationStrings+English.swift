@@ -285,5 +285,16 @@ extension LocalizationCatalog {
         "permissions.grant": "Grant",
         "permissions.restart_app": "Restart",
         "permissions.relaunch_hint": "macOS may require restarting the app after enabling Screen Recording.",
+        "settings.recording.record_keystrokes": "Record Keystrokes for Editor",
+        "settings.recording.record_keystrokes_desc": "Save key presses for post-processing overlay (password fields are skipped automatically)",
+        "settings.recording.system_audio": "Record System Audio",
+        "settings.recording.system_audio_desc": "Capture macOS system and app audio during screen recording",
+        "settings.recording.microphone": "Record Microphone",
+        "settings.recording.microphone_desc": "Capture microphone input alongside screen video (macOS 15+)",
+        "settings.recording.codec_with_audio": "Apple H.264 + AAC (MP4)",
+        "history.search_placeholder": "Search captures…",
+        "history.empty_search_title": "Nothing Found",
+        "history.empty_search_subtitle": "Try a different query or clear the filter",
+        "history.clear_search": "Clear Search",
     ]
 }

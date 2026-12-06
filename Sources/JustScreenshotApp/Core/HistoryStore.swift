@@ -62,11 +62,20 @@ public final class HistoryStore {
 
     public private(set) var entries: [HistoryEntry] = []
 
+    private struct PendingImageWrite {
+        let token: UUID
+        let image: NSImage
+        let cgImage: CGImage
+        let preencodedPNG: Data?
+        let url: URL
+        let task: Task<Void, Never>
+    }
+
     @ObservationIgnored private let directory: URL
     @ObservationIgnored private let indexURL: URL
     @ObservationIgnored private let maxEntries = 300
     @ObservationIgnored private let thumbnails = NSCache<NSUUID, NSImage>()
-    @ObservationIgnored private var pendingImageWrites: [UUID: (image: NSImage, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var pendingImageWrites: [UUID: PendingImageWrite] = [:]
     @ObservationIgnored private var inFlightThumbnails: [UUID: Task<NSImage?, Never>] = [:]
     @ObservationIgnored private var saveIndexTask: Task<Void, Never>?
     @ObservationIgnored private let indexWriteQueue = DispatchQueue(label: "com.justscreenshot.history.index")
@@ -143,10 +152,26 @@ public final class HistoryStore {
         }
     }
 
-    /// Синхронная сериализованная запись index.json и ожидание незавершённых PNG-записей при выходе
+    /// Синхронная сериализованная запись index.json и сброс незавершённых PNG-записей на диск при выходе
     public func flushPendingWrites() {
         saveIndexTask?.cancel()
         saveIndexTask = nil
+
+        if !pendingImageWrites.isEmpty {
+            let pendingSnapshot = pendingImageWrites
+            pendingImageWrites.removeAll()
+            for (id, pending) in pendingSnapshot {
+                pending.task.cancel()
+                if let data = pending.preencodedPNG ?? ImageExporter.pngData(from: pending.cgImage) {
+                    do {
+                        try data.write(to: pending.url, options: .atomic)
+                    } catch {
+                        AppLogger.history.error("Failed to flush pending PNG \(id.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    }
+                }
+            }
+        }
+
         let currentEntries = self.entries
         let url = self.indexURL
         Self.writeIndexSynchronously(currentEntries, to: url, on: indexWriteQueue)
@@ -186,10 +211,13 @@ public final class HistoryStore {
         thumbnails.setObject(thumb, forKey: id as NSUUID, cost: cost)
 
         pendingImageWrites[id]?.task.cancel()
+        let writeToken = UUID()
         let writeTask = Task.detached(priority: .utility) { [weak self] in
             defer {
                 Task { @MainActor [weak self] in
-                    self?.pendingImageWrites.removeValue(forKey: id)
+                    if self?.pendingImageWrites[id]?.token == writeToken {
+                        self?.pendingImageWrites.removeValue(forKey: id)
+                    }
                 }
             }
             guard !Task.isCancelled else { return }
@@ -201,7 +229,14 @@ public final class HistoryStore {
                 AppLogger.history.error("Failed to write history PNG \(id.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
         }
-        pendingImageWrites[id] = (image: image, task: writeTask)
+        pendingImageWrites[id] = PendingImageWrite(
+            token: writeToken,
+            image: image,
+            cgImage: cgImage,
+            preencodedPNG: preencodedPNG,
+            url: url,
+            task: writeTask
+        )
 
         insertAndTrim(entry)
         return entry

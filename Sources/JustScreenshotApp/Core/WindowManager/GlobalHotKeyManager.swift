@@ -9,7 +9,7 @@ import ApplicationServices
 public final class GlobalHotKeyManager {
     public static let shared = GlobalHotKeyManager()
 
-    private static let hotKeySignature = OSType(0x434C4E53) // 'CLNS'
+    private static let hotKeySignature = OSType(0x4A535348) // 'JSSH'
 
     private struct HotKeyCombo: Hashable, Sendable {
         let keyCode: UInt32
