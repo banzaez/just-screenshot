@@ -197,7 +197,9 @@ if [ -d "$SPARKLE_DEST" ]; then
 fi
 
 while IFS= read -r resource_bundle; do
-    sign_item "$ACTIVE_IDENTITY" "$resource_bundle"
+    if [ -d "$resource_bundle/Contents/MacOS" ]; then
+        sign_item "$ACTIVE_IDENTITY" "$resource_bundle"
+    fi
 done < <(find "$RESOURCES_DIR" -maxdepth 1 -name "*.bundle" -type d)
 
 sign_item "$ACTIVE_IDENTITY" "$BUNDLE_DIR"
