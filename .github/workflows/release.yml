@@ -1,0 +1,171 @@
+name: Release
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check VERSION and tag
+        id: meta
+        run: |
+          if [ ! -f "VERSION" ]; then
+            echo "VERSION file not found" >&2
+            exit 1
+          fi
+          source "VERSION"
+          TAG="v$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists. Skipping release."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Preparing release $TAG (Build $BUILD)"
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Select Xcode
+        if: steps.meta.outputs.should_release == 'true'
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer || true
+
+      - name: Run unit tests
+        if: steps.meta.outputs.should_release == 'true'
+        run: swift test
+
+      - name: Import Apple signing certificate (optional)
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ runner.temp }}
+        run: |
+          if [ -z "${P12_BASE64:-}" ]; then
+            echo "MACOS_CERTIFICATE_P12 secret not set, using ad-hoc signing."
+            exit 0
+          fi
+
+          CERT_PATH="$RUNNER_TEMP/build_cert.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+
+          echo "$P12_BASE64" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
+
+          IDENTITY="$(security find-identity -p codesigning -v "$KEYCHAIN_PATH" | grep '"' | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
+          if [ -n "$IDENTITY" ]; then
+            echo "CODESIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          fi
+          rm -f "$CERT_PATH"
+
+      - name: Build .app bundle
+        if: steps.meta.outputs.should_release == 'true'
+        run: ./scripts/build.sh
+
+      - name: Package .zip archive
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          ZIP_NAME="JustScreenshot-$TAG.zip"
+          ditto -c -k --keepParent "Just Screenshot.app" "$ZIP_NAME"
+          echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
+
+      - name: Package .dmg installer
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          brew install create-dmg || true
+          DMG_NAME="JustScreenshot-$TAG.dmg"
+          ./scripts/build_dmg.sh --skip-build --version "$VERSION" --output "$DMG_NAME"
+          echo "DMG_NAME=$DMG_NAME" >> "$GITHUB_ENV"
+
+      - name: Update and sign Sparkle appcast.xml
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if [ -z "${SPARKLE_PRIVATE_KEY:-}" ]; then
+            echo "SPARKLE_PRIVATE_KEY secret not set, skipping appcast.xml update."
+            exit 0
+          fi
+
+          GENERATE_APPCAST=".build/artifacts/sparkle/Sparkle/bin/generate_appcast"
+          if [ ! -f "$GENERATE_APPCAST" ]; then
+            echo "generate_appcast not found at $GENERATE_APPCAST" >&2
+            exit 1
+          fi
+
+          WORK_DIR="$(mktemp -d)"
+          KEY_FILE="$RUNNER_TEMP/sparkle_priv.key"
+          trap 'rm -rf "$WORK_DIR" "$KEY_FILE"' EXIT
+
+          printf '%s\n' "$SPARKLE_PRIVATE_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+
+          cp "$ZIP_NAME" "$WORK_DIR/"
+          if [ -f "appcast.xml" ]; then
+            cp "appcast.xml" "$WORK_DIR/appcast.xml"
+          fi
+
+          "$GENERATE_APPCAST" \
+            --ed-key-file "$KEY_FILE" \
+            --download-url-prefix "https://github.com/banzaez/just-screenshot/releases/download/$TAG/" \
+            "$WORK_DIR"
+
+          cp "$WORK_DIR/appcast.xml" "appcast.xml"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add appcast.xml
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): update appcast.xml for $TAG [skip ci]"
+            git push origin HEAD:main
+          fi
+
+      - name: Create GitHub Release
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          git tag -a "$TAG" -m "Release $TAG"
+          git push origin "$TAG"
+
+          ASSETS=("$DMG_NAME" "$ZIP_NAME")
+          if [ -f "appcast.xml" ]; then
+            ASSETS+=("appcast.xml")
+          fi
+
+          gh release create "$TAG" "${ASSETS[@]}" \
+            --title "Just Screenshot $TAG" \
+            --generate-notes
+
+      - name: Clean up temporary keychain
+        if: always()
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          if [ -f "$KEYCHAIN_PATH" ]; then
+            security delete-keychain "$KEYCHAIN_PATH" || true
+          fi
