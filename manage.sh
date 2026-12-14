@@ -98,60 +98,15 @@ cmd_status() {
     echo ""
 }
 
-release_wizard() {
+release_info() {
     get_version_info
-    echo -e "\n${BOLD}${PURPLE}📦 Мастер публикации релиза${NC}"
+    echo -e "\n${BOLD}${PURPLE}📦 Публикация релиза (GitHub Actions)${NC}"
     echo -e "Текущая версия: ${GREEN}v$CURRENT_VERSION${NC} (Build $CURRENT_BUILD)"
-    
-    # Расчёт следующих версий
-    IFS='.' read -r major minor patch <<< "$CURRENT_VERSION"
-    NEXT_PATCH="${major}.${minor}.$((patch + 1))"
-    NEXT_MINOR="${major}.$((minor + 1)).0"
-    NEXT_MAJOR="$((major + 1)).0.0"
-    
-    echo -e "\nВыберите тип релиза:"
-    echo -e "  ${BOLD}1)${NC} 🩹 Patch  ${GREEN}$NEXT_PATCH${NC} ${DIM}(исправления ошибок и мелкие фиксы)${NC}"
-    echo -e "  ${BOLD}2)${NC} 🌟 Minor  ${GREEN}$NEXT_MINOR${NC} ${DIM}(новые функции с сохранением совместимости)${NC}"
-    echo -e "  ${BOLD}3)${NC} 💥 Major  ${GREEN}$NEXT_MAJOR${NC} ${DIM}(крупный релиз / смена архитектуры)${NC}"
-    echo -e "  ${BOLD}4)${NC} ✍️  Ввести номер версии вручную"
-    echo -e "  ${BOLD}0)${NC} ❌ Отмена"
-    
-    read -p "Ваш выбор [1-4]: " r_choice
-    TARGET_VER=""
-    case "$r_choice" in
-        1) TARGET_VER="$NEXT_PATCH" ;;
-        2) TARGET_VER="$NEXT_MINOR" ;;
-        3) TARGET_VER="$NEXT_MAJOR" ;;
-        4)
-            read -p "Введите версию (например 1.2.3): " TARGET_VER
-            if [ -z "$TARGET_VER" ]; then
-                echo "Отмена."
-                return
-            fi
-            ;;
-        0|*)
-            echo "Отмена."
-            return
-            ;;
-    esac
-    
-    echo -e "\nОписание релиза (Release Notes):"
-    echo -e "${DIM}(Оставьте пустым для автоматической генерации из git-коммитов через gh)${NC}"
-    read -p "Описание: " r_notes
-    
-    echo -e "\n${YELLOW}Внимание! Будут выполнены шаги:${NC}"
-    echo -e "  1. Обновление версии до ${GREEN}v$TARGET_VER (Build $((CURRENT_BUILD + 1)))${NC}"
-    echo -e "  2. Сборка и подпись Just Screenshot.app"
-    echo -e "  3. Создание .zip (Sparkle) + .dmg (установщик) и подпись appcast.xml"
-    echo -e "  4. Коммит, git push и создание тега v$TARGET_VER"
-    echo -e "  5. Публикация GitHub Release с прикрепленными .dmg, .zip и appcast"
-    
-    read -p "Запустить процесс публикации? (y/N): " confirm_rel
-    if [[ "$confirm_rel" =~ ^[yY]$ ]]; then
-        ./scripts/release.sh "$TARGET_VER" "$r_notes"
-    else
-        echo "Публикация отменена."
-    fi
+    echo -e "\nЛокальный скрипт release.sh заменён на CI/CD через Git:"
+    echo -e "  1. В ветке ${BLUE}dev${NC} обновите ${BOLD}VERSION${NC} и ${BOLD}BUILD${NC} в файле ${BOLD}VERSION${NC}"
+    echo -e "  2. Откройте PR или смерджите ${BLUE}dev${NC} в ${GREEN}main${NC}"
+    echo -e "  3. GitHub Actions (${BOLD}.github/workflows/release.yml${NC}) соберёт .app/.dmg/.zip, подпишет appcast.xml и создаст релиз"
+    echo -e "\nПодробнее: ${DIM}RELEASING.md${NC}\n"
 }
 
 interactive_menu() {
@@ -162,7 +117,7 @@ interactive_menu() {
         echo -e "  ${BOLD}1)${NC} 🔨 Собрать .app ${DIM}(Release build)${NC}"
         echo -e "  ${BOLD}2)${NC} 🚀 Собрать и Запустить ${DIM}(Build & Run)${NC}"
         echo -e "  ${BOLD}3)${NC} 💿 Собрать DMG-установщик ${DIM}(JustScreenshot.dmg)${NC}"
-        echo -e "  ${BOLD}4)${NC} 📦 Опубликовать Релиз ${DIM}(Sparkle + GitHub Release Wizard)${NC}"
+        echo -e "  ${BOLD}4)${NC} 📦 Инструкция по релизу ${DIM}(Git dev -> main)${NC}"
         echo -e "  ${BOLD}5)${NC} 🧪 Запустить тесты ${DIM}(swift test)${NC}"
         echo -e "  ${BOLD}6)${NC} 🧹 Очистить проект ${DIM}(Clean cache)${NC}"
         echo -e "  ${BOLD}7)${NC} 🔍 Статус и окружение ${DIM}(Diagnostics)${NC}"
@@ -184,7 +139,7 @@ interactive_menu() {
                 read -p "Нажмите Enter для возврата в меню..." _
                 ;;
             4)
-                release_wizard
+                release_info
                 read -p "Нажмите Enter для возврата в меню..." _
                 ;;
             5)
@@ -221,7 +176,7 @@ else
         build)   cmd_build "$@" ;;
         run)     cmd_run "$@" ;;
         dmg)     cmd_dmg "$@" ;;
-        release) ./scripts/release.sh "$@" ;;
+        release) release_info ;;
         test)    cmd_test "$@" ;;
         clean)   cmd_clean "$@" ;;
         status)  cmd_status "$@" ;;
@@ -234,7 +189,7 @@ else
             echo "  build               Сборка Just Screenshot.app"
             echo "  run                 Сборка и запуск приложения"
             echo "  dmg                 Сборка DMG-установщика"
-            echo "  release <версия>    Публикация релиза на GitHub и Sparkle"
+            echo "  release             Инструкция по релизу через GitHub Actions"
             echo "  test                Запуск тестов"
             echo "  clean               Очистка артефактов"
             echo "  status              Проверка окружения и сертификатов"
