@@ -32,3 +32,8 @@
 | `SPARKLE_PRIVATE_KEY` | Содержимое `certificates/sparkle_priv.key` для Ed25519-подписи `appcast.xml` | Нужен для автообновлений Sparkle |
 | `MACOS_CERTIFICATE_P12` | Сертификат подписи `.p12` в base64 (`base64 -i cert.p12 \| pbcopy`) | Опционально (без него будет ad-hoc подпись `-`) |
 | `MACOS_CERTIFICATE_PASSWORD` | Пароль от `.p12` | Нужен, если задан `MACOS_CERTIFICATE_P12` |
+| `APPLE_ID` | Apple ID для нотаризации (`xcrun notarytool`) | Опционально (при Developer ID подписи) |
+| `APPLE_TEAM_ID` | Team ID разработчика Apple | Нужен, если задан `APPLE_ID` |
+| `APPLE_APP_PASSWORD` | App-specific password для `notarytool` | Нужен, если задан `APPLE_ID` |
+
+> **Безопасность:** не храните приватный ключ `certificates/sparkle_priv.key` и `.p12`/`.key` файлы в папке `~/Documents`, если она синхронизируется с iCloud Drive или резервными копиями. После настройки GitHub Secrets перенесите локальную копию ключей в Keychain или зашифрованный менеджер паролей.

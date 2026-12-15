@@ -203,4 +203,42 @@ struct AnnotationEditorAndVisionTests {
         #expect(ocrShortcut.keyChar == "6")
         #expect(ocrShortcut.modifiers == AppSettings.DefaultShortcuts.repeatMod)
     }
+
+    @Test @MainActor func testAppendItemSwitchesToSelectTool() {
+        let previousTool = EditorPreferences.tool
+        defer { EditorPreferences.tool = previousTool }
+
+        let image = makeSolidNSImage(size: NSSize(width: 100, height: 100), color: .white)
+        let item = CapturedItem(image: image, rect: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let model = AnnotationEditorModel(capturedItem: item)
+        model.selectTool(.rectangle)
+
+        let rect = AnnotationItem(tool: .rectangle, startPoint: CGPoint(x: 10, y: 10), endPoint: CGPoint(x: 50, y: 50))
+        model.appendItem(rect)
+
+        #expect(model.selectedTool == .select)
+        #expect(model.selectedItemID == rect.id)
+        #expect(EditorPreferences.tool == .rectangle)
+    }
+
+    @Test @MainActor func testClosePinClosesWindowAndClearsMetadata() throws {
+        let wm = AppWindowManager.shared
+        let sourceID = UUID()
+        let img = makeSolidNSImage(size: NSSize(width: 200, height: 150), color: .systemBlue)
+
+        wm.pin(image: img, id: sourceID)
+        let pinEntry = try #require(wm.pins.first { $0.value.sourceItemID == sourceID })
+        let pinID = pinEntry.key
+        let window = pinEntry.value.managed.window
+
+        wm.setPinClickThrough(id: pinID, isLocked: true)
+        #expect(wm.hasLockedPins)
+
+        wm.closePin(id: pinID)
+        #expect(wm.pins[pinID] == nil)
+        #expect(!wm.hasLockedPins)
+        #expect(window.contentView == nil)
+        #expect(window.delegate == nil)
+        #expect(!window.isVisible)
+    }
 }

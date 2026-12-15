@@ -383,14 +383,14 @@ public final class AnnotationEditorModel {
 
     // MARK: - Convenience mutations
 
-    /// Добавляет элемент. Инструмент рисования не сбрасывается (можно рисовать серию).
+    /// Добавляет элемент и при выборе переключает инструмент на указатель (.select).
     public func appendItem(_ item: AnnotationItem, select: Bool = true, focusText: Bool = false) {
         commitItemsMutation { $0.append(item) }
         if item.tool == .counter {
             nextCounterNumber = max(nextCounterNumber + 1, item.counterNumber + 1)
         }
         if select {
-            selectedItemID = item.id
+            selectItem(id: item.id)
         }
         if focusText {
             requestTextFocus()

@@ -10,7 +10,7 @@ public struct EditorKeyHandlerModifier: ViewModifier {
     let onCopy: (() -> Void)?
 
     @State private var monitor: Any?
-    @State private var ownerWindow: NSWindow?
+    @State private var ownerWindowBox = WeakWindowBox()
 
     public init(
         onDelete: @escaping () -> Void,
@@ -26,7 +26,7 @@ public struct EditorKeyHandlerModifier: ViewModifier {
 
     public func body(content: Content) -> some View {
         content
-            .background(WindowCaptureView(ownerWindow: $ownerWindow))
+            .background(WindowCaptureView(box: ownerWindowBox))
             .onAppear { setupMonitor() }
             .onDisappear { removeMonitor() }
     }
@@ -34,7 +34,7 @@ public struct EditorKeyHandlerModifier: ViewModifier {
     private func setupMonitor() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard let owner = ownerWindow,
+            guard let owner = ownerWindowBox.window,
                   event.window === owner,
                   NSApp.keyWindow === owner,
                   owner.attachedSheet == nil else {
@@ -94,26 +94,31 @@ public struct EditorKeyHandlerModifier: ViewModifier {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil
         }
+        ownerWindowBox.window = nil
     }
 }
 
+private final class WeakWindowBox {
+    weak var window: NSWindow?
+}
+
 private struct WindowCaptureView: NSViewRepresentable {
-    @Binding var ownerWindow: NSWindow?
+    let box: WeakWindowBox
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView(frame: .zero)
         DispatchQueue.main.async { [weak view] in
-            if let window = view?.window, ownerWindow !== window {
-                ownerWindow = window
+            if let window = view?.window, box.window !== window {
+                box.window = window
             }
         }
         return view
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
-        if let window = nsView.window, ownerWindow !== window {
+        if let window = nsView.window, box.window !== window {
             DispatchQueue.main.async {
-                self.ownerWindow = window
+                box.window = window
             }
         }
     }

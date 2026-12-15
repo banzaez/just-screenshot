@@ -48,13 +48,14 @@ public final class VideoExportService: @unchecked Sendable {
 
         try compVideoTrack.insertTimeRange(trimTimeRange, of: videoTrack, at: .zero)
 
-        // Сохраняем и масштабируем аудиодорожку, если она присутствует в исходном файле
+        // Сохраняем и масштабируем все аудиодорожки (системный звук + микрофон), если они присутствуют
         let rate = Double(options.playbackRate > 0 ? options.playbackRate : 1.0)
-        if let audioTrack = try await asset.loadTracks(withMediaType: .audio).first,
-           let compAudioTrack = composition.addMutableTrack(
-               withMediaType: .audio,
-               preferredTrackID: kCMPersistentTrackID_Invalid
-           ) {
+        let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+        for audioTrack in audioTracks {
+            guard let compAudioTrack = composition.addMutableTrack(
+                withMediaType: .audio,
+                preferredTrackID: kCMPersistentTrackID_Invalid
+            ) else { continue }
             let audioTimeRange = try? await audioTrack.load(.timeRange)
             let audioEnd = audioTimeRange.map { CMTimeRangeGetEnd($0).seconds } ?? endTime
             if audioEnd > startTime {
