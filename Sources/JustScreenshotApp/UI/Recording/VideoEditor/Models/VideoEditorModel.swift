@@ -206,10 +206,15 @@ public final class VideoEditorModel {
         updateCameraState()
     }
 
-    deinit {
+    isolated deinit {
         metadataTask?.cancel()
         exportTask?.cancel()
         saveStateTask?.cancel()
+        if let token = timeObserverToken {
+            player.removeTimeObserver(token)
+            timeObserverToken = nil
+        }
+        player.pause()
     }
 
     private func loadPersistedStateOrDefaults() {

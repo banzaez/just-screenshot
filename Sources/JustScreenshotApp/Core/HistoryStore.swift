@@ -445,6 +445,16 @@ public final class HistoryStore {
                 } catch {
                     try? fm.removeItem(at: tempURL)
                     AppLogger.history.error("Failed to export history video copy: \(error.localizedDescription, privacy: .public)")
+                    let message = error.localizedDescription
+                    await MainActor.run {
+                        let alert = NSAlert()
+                        alert.alertStyle = .warning
+                        alert.messageText = L("video_editor.export_error")
+                        alert.informativeText = message
+                        alert.addButton(withTitle: L("alert.ok"))
+                        NSApp.activate()
+                        alert.runModal()
+                    }
                 }
             }
             return true

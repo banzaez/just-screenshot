@@ -54,9 +54,9 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
     private var lastAppendedMicPTS: CMTime?
     private var appendedFrameCount = 0
     private var totalPausedDuration: CMTime = .zero
-    private var _onUnexpectedStop: (@Sendable (Error) -> Void)?
+    private var _onUnexpectedStop: (@Sendable (Error, URL?) -> Void)?
 
-    public var onUnexpectedStop: (@Sendable (Error) -> Void)? {
+    public var onUnexpectedStop: (@Sendable (Error, URL?) -> Void)? {
         get { recordingQueue.sync { _onUnexpectedStop } }
         set { recordingQueue.sync { _onUnexpectedStop = newValue } }
     }
@@ -144,14 +144,14 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
         config.showsCursor = true
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.capturesAudio = capturesAudio
-        if capturesAudio {
-            config.sampleRate = 48_000
-            config.channelCount = 2
-        }
         var micEnabled = false
         if #available(macOS 15.0, *), captureMicrophone {
             config.captureMicrophone = true
             micEnabled = true
+        }
+        if capturesAudio || micEnabled {
+            config.sampleRate = 48_000
+            config.channelCount = 2
         }
 
         // Настройка AVAssetWriter
@@ -418,11 +418,18 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
         nonisolated(unsafe) let stoppedStream = stream
         recordingQueue.async {
             guard self.stream === stoppedStream else { return }
+            let writer = self.assetWriter
+            let vInput = self.videoInput
+            let aInput = self.audioInput
+            let mInput = self.microphoneInput
+            let url = self.outputURL
+            let frameCount = self.appendedFrameCount
+            let handler = self._onUnexpectedStop
+
             self.stream = nil
             self.isRecording = false
             self.isPaused = false
             self.isStarting = false
-            self.assetWriter?.cancelWriting()
             self.assetWriter = nil
             self.videoInput = nil
             self.audioInput = nil
@@ -435,15 +442,30 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
             self.lastAppendedMicPTS = nil
             self.appendedFrameCount = 0
             self.totalPausedDuration = .zero
-            let url = self.outputURL
             self.outputURL = nil
-            let handler = self._onUnexpectedStop
 
-            if let url {
-                try? FileManager.default.removeItem(at: url)
-            }
             AppLogger.recording.error("ScreenRecorderService stream stopped with error: \(error.localizedDescription, privacy: .public)")
-            handler?(error)
+
+            if frameCount > 0, let writer, let url, writer.status == .writing {
+                vInput?.markAsFinished()
+                aInput?.markAsFinished()
+                mInput?.markAsFinished()
+                nonisolated(unsafe) let finishingWriter = writer
+                finishingWriter.finishWriting {
+                    if finishingWriter.status == .completed {
+                        handler?(error, url)
+                    } else {
+                        try? FileManager.default.removeItem(at: url)
+                        handler?(error, nil)
+                    }
+                }
+            } else {
+                writer?.cancelWriting()
+                if let url {
+                    try? FileManager.default.removeItem(at: url)
+                }
+                handler?(error, nil)
+            }
         }
     }
 

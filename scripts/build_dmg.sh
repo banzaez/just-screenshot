@@ -188,7 +188,11 @@ fi
 
 if [ -n "$SIGN_IDENTITY" ]; then
     echo "🔐 Подписание DMG сертификатом: $SIGN_IDENTITY"
-    codesign --force --sign "$SIGN_IDENTITY" "$OUTPUT_DMG"
+    if [[ "$SIGN_IDENTITY" == Developer\ ID\ Application* ]]; then
+        codesign --force --timestamp --sign "$SIGN_IDENTITY" "$OUTPUT_DMG"
+    else
+        codesign --force --sign "$SIGN_IDENTITY" "$OUTPUT_DMG"
+    fi
 fi
 
 DMG_SIZE="$(du -h "$OUTPUT_DMG" | awk '{print $1}')"

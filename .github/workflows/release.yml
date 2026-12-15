@@ -80,6 +80,32 @@ jobs:
         if: steps.meta.outputs.should_release == 'true'
         run: ./scripts/build.sh
 
+      - name: Notarize and staple .app bundle (optional)
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [ -z "${APPLE_ID:-}" ] || [ -z "${APPLE_TEAM_ID:-}" ] || [ -z "${APPLE_APP_PASSWORD:-}" ]; then
+            echo "Notarization secrets not set, skipping .app notarization."
+            exit 0
+          fi
+          if [[ "${CODESIGN_IDENTITY:-}" != Developer\ ID\ Application* ]]; then
+            echo "Not signed with Developer ID Application, skipping .app notarization."
+            exit 0
+          fi
+
+          NOTARY_ZIP="$RUNNER_TEMP/JustScreenshot-notarize.zip"
+          ditto -c -k --keepParent "Just Screenshot.app" "$NOTARY_ZIP"
+          xcrun notarytool submit "$NOTARY_ZIP" \
+            --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD" \
+            --wait
+          rm -f "$NOTARY_ZIP"
+          xcrun stapler staple "Just Screenshot.app"
+
       - name: Package .zip archive
         if: steps.meta.outputs.should_release == 'true'
         env:
@@ -99,6 +125,29 @@ jobs:
           DMG_NAME="JustScreenshot-$TAG.dmg"
           ./scripts/build_dmg.sh --skip-build --version "$VERSION" --output "$DMG_NAME"
           echo "DMG_NAME=$DMG_NAME" >> "$GITHUB_ENV"
+
+      - name: Notarize and staple .dmg installer (optional)
+        if: steps.meta.outputs.should_release == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [ -z "${APPLE_ID:-}" ] || [ -z "${APPLE_TEAM_ID:-}" ] || [ -z "${APPLE_APP_PASSWORD:-}" ]; then
+            echo "Notarization secrets not set, skipping .dmg notarization."
+            exit 0
+          fi
+          if [[ "${CODESIGN_IDENTITY:-}" != Developer\ ID\ Application* ]]; then
+            echo "Not signed with Developer ID Application, skipping .dmg notarization."
+            exit 0
+          fi
+
+          xcrun notarytool submit "$DMG_NAME" \
+            --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD" \
+            --wait
+          xcrun stapler staple "$DMG_NAME"
 
       - name: Update and sign Sparkle appcast.xml
         if: steps.meta.outputs.should_release == 'true'

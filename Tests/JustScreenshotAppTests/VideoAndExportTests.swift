@@ -140,4 +140,80 @@ struct VideoAndAnimatedExportTests {
         let stopped = try await ScreenRecorderService.shared.stopRecording()
         #expect(stopped == nil)
     }
+
+    @Test func testMP4ExportPreservesSecondAudioTrack() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("DualAudioExport-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let sourceURL = tempDir.appendingPathComponent("dual_audio_src.mp4")
+        let destURL = tempDir.appendingPathComponent("dual_audio_out.mp4")
+        try await writeSyntheticMP4WithDualAudio(to: sourceURL, durationSeconds: 0.6)
+
+        let options = VideoExportOptions(
+            trimStart: 0.0,
+            trimEnd: 0.6,
+            playbackRate: 1.0
+        )
+
+        try await VideoExportService.shared.exportVideo(
+            sourceURL: sourceURL,
+            destinationURL: destURL,
+            options: options,
+            progressHandler: { _ in }
+        )
+
+        let outAsset = AVURLAsset(url: destURL)
+        let outAudioTracks = try await outAsset.loadTracks(withMediaType: .audio)
+        #expect(!outAudioTracks.isEmpty)
+
+        let reader = try AVAssetReader(asset: outAsset)
+        let pcmSettings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false
+        ]
+        var outputs: [AVAssetReaderTrackOutput] = []
+        for track in outAudioTracks {
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: pcmSettings)
+            if reader.canAdd(output) {
+                reader.add(output)
+                outputs.append(output)
+            }
+        }
+        #expect(reader.startReading())
+
+        var peakAmplitude: Float = 0.0
+        for output in outputs {
+            while let sampleBuffer = output.copyNextSampleBuffer() {
+                if let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) {
+                    var lengthAtOffset = 0
+                    var totalLength = 0
+                    var dataPointer: UnsafeMutablePointer<Int8>?
+                    let status = CMBlockBufferGetDataPointer(
+                        blockBuffer,
+                        atOffset: 0,
+                        lengthAtOffsetOut: &lengthAtOffset,
+                        totalLengthOut: &totalLength,
+                        dataPointerOut: &dataPointer
+                    )
+                    if status == noErr, let ptr = dataPointer {
+                        let floatCount = totalLength / MemoryLayout<Float>.size
+                        ptr.withMemoryRebound(to: Float.self, capacity: floatCount) { floatPtr in
+                            for i in 0..<floatCount {
+                                let absVal = abs(floatPtr[i])
+                                if absVal > peakAmplitude {
+                                    peakAmplitude = absVal
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        #expect(peakAmplitude > 0.05)
+    }
 }

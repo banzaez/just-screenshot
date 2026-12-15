@@ -310,14 +310,42 @@ extension AppWindowManager {
             clearRecordingDimWindows()
         }
 
-        ScreenRecorderService.shared.onUnexpectedStop = { [weak self] error in
+        ScreenRecorderService.shared.onUnexpectedStop = { [weak self] error, recoveredURL in
             Task { @MainActor [weak self] in
                 guard let self, self.recordingPhase == .recording || self.recordingPhase == .starting else { return }
+                let recordedRect = self.recordingRect
+                self.tickRecordingDuration(force: true)
+                let recordedDuration = max(0.1, self.recordingDuration)
+                let cursorTrack = CursorTrackRecorder.shared.stop()
+                let keystrokeTrack = KeystrokeTrackRecorder.shared.stop()
+
                 self.cleanupRecordingSession()
-                self.presentAlert(
-                    title: L("recording.error_title"),
-                    message: error.localizedDescription
-                )
+
+                let nsError = error as NSError
+                let isUserStopped = (nsError.domain == SCStreamErrorDomain && nsError.code == SCStreamError.userStopped.rawValue)
+
+                if let savedURL = recoveredURL {
+                    CursorTrackRecorder.saveTrack(cursorTrack, forVideoURL: savedURL)
+                    KeystrokeTrackRecorder.saveTrack(keystrokeTrack, forVideoURL: savedURL)
+                    self.history.addVideo(
+                        url: savedURL,
+                        width: Int(recordedRect.width),
+                        height: Int(recordedRect.height),
+                        duration: recordedDuration
+                    )
+                    self.openVideoEditor(videoURL: savedURL, cursorTrack: cursorTrack, keystrokeTrack: keystrokeTrack)
+                    if !isUserStopped {
+                        self.presentAlert(
+                            title: L("recording.error_title"),
+                            message: error.localizedDescription
+                        )
+                    }
+                } else if !isUserStopped {
+                    self.presentAlert(
+                        title: L("recording.error_title"),
+                        message: error.localizedDescription
+                    )
+                }
             }
         }
 

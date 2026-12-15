@@ -79,9 +79,9 @@ extension AppWindowManager {
     }
 
     func closePin(id: UUID) {
+        let record = pins.removeValue(forKey: id)
         removePinMetadata(id: id)
-        guard let record = pins.removeValue(forKey: id) else { return }
-        record.managed.closeSilently()
+        record?.managed.closeSilently()
     }
 
     func closePinsForItem(id: UUID) {
