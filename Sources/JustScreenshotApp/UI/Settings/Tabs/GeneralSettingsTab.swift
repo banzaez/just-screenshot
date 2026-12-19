@@ -73,6 +73,48 @@ struct GeneralSettingsTab: View {
                     GlassDivider()
 
                     GlassToggleRow(
+                        title: L("settings.show_hud"),
+                        isOn: $settings.showQuickAccessHUD
+                    )
+
+                    if settings.showQuickAccessHUD {
+                        GlassDivider()
+
+                        HStack {
+                            Text(L("settings.hud_timeout"))
+                                .font(.system(size: 12))
+                            Spacer()
+                            Picker("", selection: $settings.hudLifetimeSeconds) {
+                                Text("5s").tag(5)
+                                Text("9s").tag(9)
+                                Text("15s").tag(15)
+                                Text(L("settings.hud_timeout_never")).tag(0)
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .frame(width: 240)
+                        }
+                    }
+
+                    GlassDivider()
+
+                    HStack {
+                        Text(L("settings.export_format"))
+                            .font(.system(size: 12))
+                        Spacer()
+                        Picker("", selection: $settings.defaultExportFormat) {
+                            ForEach(AppSettings.ExportImageFormat.allCases) { fmt in
+                                Text(fmt.displayName).tag(fmt)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(width: 190)
+                    }
+
+                    GlassDivider()
+
+                    GlassToggleRow(
                         title: L("settings.play_sound"),
                         isOn: $settings.playSound
                     )
@@ -88,7 +130,7 @@ struct GeneralSettingsTab: View {
                         iconColor: .orange
                     )
 
-                    HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 8) {
                             Image(systemName: "folder")
                                 .foregroundColor(.secondary)
@@ -115,10 +157,29 @@ struct GeneralSettingsTab: View {
                                 .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
                         )
 
-                        GlassButton(title: L("settings.choose"), icon: "folder.badge.gearshape") {
-                            selectSaveDirectory()
+                        HStack(spacing: 8) {
+                            GlassButton(title: L("settings.choose"), icon: "folder.badge.gearshape") {
+                                selectSaveDirectory()
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+
+                            GlassButton(title: L("settings.reveal_dir"), icon: "arrow.up.right.square") {
+                                let path = settings.defaultSaveDirectoryPath
+                                let url = path.isEmpty ? ImageExporter.defaultSaveDirectoryURL() : URL(fileURLWithPath: path, isDirectory: true)
+                                if let url {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+
+                            GlassButton(title: L("settings.reset_dir"), icon: "arrow.counterclockwise") {
+                                let defaultMovies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first?.path ?? ""
+                                settings.defaultSaveDirectoryPath = defaultMovies
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+
+                            Spacer()
                         }
-                        .fixedSize(horizontal: true, vertical: false)
                     }
                 }
             }

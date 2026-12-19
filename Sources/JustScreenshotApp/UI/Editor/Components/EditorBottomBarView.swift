@@ -21,6 +21,7 @@ public struct EditorBottomBarView: View {
     @State private var justSavedToHistory: Bool = false
     @State private var justSavedTask: Task<Void, Never>?
     @State private var showAdjustPopover: Bool = false
+    @State private var confirmDelete: Bool = false
     
     public init(
         showBackdrop: Binding<Bool>,
@@ -196,8 +197,18 @@ public struct EditorBottomBarView: View {
                 icon: "trash",
                 style: .destructive,
                 tooltip: L("history.delete_button"),
-                action: onDelete
+                action: { confirmDelete = true }
             )
+            .confirmationDialog(
+                L("delete_confirm.title"),
+                isPresented: $confirmDelete,
+                titleVisibility: .visible
+            ) {
+                Button(L("history.delete_button"), role: .destructive, action: onDelete)
+                Button(L("alert.cancel"), role: .cancel) {}
+            } message: {
+                Text(L("delete_confirm.message"))
+            }
             
             // 2. Закрыть окно редактора
             EditorActionIconButton(

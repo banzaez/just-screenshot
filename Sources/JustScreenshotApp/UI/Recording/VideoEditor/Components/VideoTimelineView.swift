@@ -4,6 +4,8 @@ import SwiftUI
 public struct VideoTimelineView: View {
     var model: VideoEditorModel
     @State private var isDraggingPlayhead = false
+    @State private var isDraggingTrim = false
+    @State private var hoverX: CGFloat?
 
     public init(model: VideoEditorModel) {
         self.model = model
@@ -135,6 +137,10 @@ public struct VideoTimelineView: View {
                         .gesture(
                             DragGesture()
                                 .onChanged { val in
+                                    if !isDraggingTrim {
+                                        isDraggingTrim = true
+                                        model.pushUndoSnapshot()
+                                    }
                                     let newSec = Double(val.location.x / width) * totalDuration
                                     model.hasUserEditedTrim = true
                                     model.trimStart = max(0, min(newSec, model.trimEnd - 0.2))
@@ -143,6 +149,7 @@ public struct VideoTimelineView: View {
                                     }
                                 }
                                 .onEnded { _ in
+                                    isDraggingTrim = false
                                     model.seek(to: max(model.currentTime, model.trimStart), exact: true)
                                 }
                         )
@@ -153,6 +160,10 @@ public struct VideoTimelineView: View {
                         .gesture(
                             DragGesture()
                                 .onChanged { val in
+                                    if !isDraggingTrim {
+                                        isDraggingTrim = true
+                                        model.pushUndoSnapshot()
+                                    }
                                     let newSec = Double(val.location.x / width) * totalDuration
                                     model.hasUserEditedTrim = true
                                     model.trimEnd = min(totalDuration, max(newSec, model.trimStart + 0.2))
@@ -161,6 +172,7 @@ public struct VideoTimelineView: View {
                                     }
                                 }
                                 .onEnded { _ in
+                                    isDraggingTrim = false
                                     model.seek(to: min(model.currentTime, model.trimEnd), exact: true)
                                 }
                         )
@@ -189,8 +201,29 @@ public struct VideoTimelineView: View {
                                 model.seek(to: newSec, exact: true)
                             }
                     )
+                    if let hx = hoverX, !isDraggingPlayhead, !isDraggingTrim {
+                        let clampedX = min(width, max(0, hx))
+                        let hoverSec = Double(clampedX / width) * totalDuration
+                        Text(formatTime(hoverSec))
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.black.opacity(0.84)))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.2), lineWidth: 0.5))
+                            .position(x: min(width - 34, max(34, clampedX)), y: -12)
+                            .allowsHitTesting(false)
+                    }
                 }
                 .contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let loc):
+                        hoverX = loc.x
+                    case .ended:
+                        hoverX = nil
+                    }
+                }
                 .gesture(
                     SpatialTapGesture()
                         .onEnded { val in

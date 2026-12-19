@@ -33,7 +33,7 @@ extension AppWindowManager {
         window.isMovableByWindowBackground = true
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.aspectRatio = size
-        window.minSize = NSSize(width: 100, height: 70)
+        window.minSize = NSSize(width: 168, height: 90)
 
         window.contentView = NSHostingView(rootView: PinnedImageView(
             image: image,

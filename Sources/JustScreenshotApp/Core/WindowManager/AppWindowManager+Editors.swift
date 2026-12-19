@@ -16,12 +16,12 @@ extension AppWindowManager {
             model: model,
             onSave: { [weak self] finalImage in
                 if ImageExporter.saveImageWithDialog(finalImage, defaultName: "Annotated") {
-                    self?.history.add(finalImage)
+                    self?.history.updateImage(finalImage, for: id)
                     model.markSaved()
                 }
             },
             onSaveToHistory: { [weak self] finalImage in
-                self?.history.add(finalImage)
+                self?.history.updateImage(finalImage, for: id)
                 model.markSaved()
             },
             onDelete: { [weak self] in
@@ -56,7 +56,7 @@ extension AppWindowManager {
         model.flushPendingEdits()
         guard model.hasUnsavedChanges else { return true }
         let finalImage = model.renderFinalImage()
-        self.history.add(finalImage)
+        self.history.updateImage(finalImage, for: model.capturedItem.id)
         model.markSaved()
         return true
     }
@@ -94,9 +94,9 @@ extension AppWindowManager {
         )
 
         let window = makeEditorWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 740),
+            contentRect: NSRect(x: 0, y: 0, width: 1140, height: 740),
             title: L("video_editor.title", videoURL.lastPathComponent),
-            minSize: NSSize(width: 880, height: 540),
+            minSize: NSSize(width: 1040, height: 540),
             rootView: view,
             resetCascade: editors.isEmpty && videoEditors.isEmpty
         )

@@ -77,6 +77,7 @@ public final class HistoryStore {
     @ObservationIgnored private let thumbnails = NSCache<NSUUID, NSImage>()
     @ObservationIgnored private var pendingImageWrites: [UUID: PendingImageWrite] = [:]
     @ObservationIgnored private var inFlightThumbnails: [UUID: Task<NSImage?, Never>] = [:]
+    @ObservationIgnored private var pendingDeletes: [UUID: (entry: HistoryEntry, index: Int, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var saveIndexTask: Task<Void, Never>?
     @ObservationIgnored private let indexWriteQueue = DispatchQueue(label: "com.justscreenshot.history.index")
     @ObservationIgnored nonisolated(unsafe) private var terminateObserver: NSObjectProtocol?
@@ -185,6 +186,15 @@ public final class HistoryStore {
         let currentEntries = self.entries
         let url = self.indexURL
         Self.writeIndexSynchronously(currentEntries, to: url, on: indexWriteQueue)
+
+        if !pendingDeletes.isEmpty {
+            let deletesSnapshot = pendingDeletes
+            pendingDeletes.removeAll()
+            for (id, pending) in deletesSnapshot {
+                pending.task.cancel()
+                commitDelete(entry: pending.entry, id: id)
+            }
+        }
     }
 
     nonisolated private static func writeIndexSynchronously(
@@ -250,6 +260,20 @@ public final class HistoryStore {
 
         insertAndTrim(entry)
         return entry
+    }
+
+    /// Обновляет существующую запись изображения на месте (без создания дубликата в истории)
+    @discardableResult
+    public func updateImage(_ image: NSImage, for id: UUID, preencodedPNG: Data? = nil) -> HistoryEntry? {
+        guard entries.contains(where: { $0.id == id }) else {
+            return add(image, id: id, preencodedPNG: preencodedPNG)
+        }
+        return add(image, id: id, preencodedPNG: preencodedPNG)
+    }
+
+    /// Проверяет, существует ли запись с заданным id в истории
+    public func contains(id: UUID) -> Bool {
+        entries.contains(where: { $0.id == id })
     }
 
     /// Ожидание завершения фоновой записи конкретного снимка (для тестов и немедленного drag/export)
@@ -487,26 +511,69 @@ public final class HistoryStore {
         }
     }
 
+    /// Временно скрывает запись из истории с возможностью отменить удаление в течение `undoWindowSeconds`
+    public func scheduleDelete(_ entry: HistoryEntry, undoWindowSeconds: TimeInterval = 5.0) {
+        let id = entry.id
+        guard let idx = entries.firstIndex(where: { $0.id == id }) else { return }
+        pendingDeletes[id]?.task.cancel()
+        entries.remove(at: idx)
+        let nanos = UInt64(max(0.5, undoWindowSeconds) * 1_000_000_000)
+        let task = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: nanos)
+            guard !Task.isCancelled, let self else { return }
+            guard let pending = self.pendingDeletes.removeValue(forKey: id) else { return }
+            self.commitDelete(entry: pending.entry, id: id)
+        }
+        pendingDeletes[id] = (entry: entry, index: idx, task: task)
+    }
+
+    /// Отменяет отложенное удаление и возвращает запись на прежнюю позицию
+    public func undoDelete(id: UUID) {
+        guard let pending = pendingDeletes.removeValue(forKey: id) else { return }
+        pending.task.cancel()
+        guard !entries.contains(where: { $0.id == id }) else { return }
+        let targetIndex = min(pending.index, entries.count)
+        entries.insert(pending.entry, at: targetIndex)
+        saveIndex()
+    }
+
     public func delete(_ entry: HistoryEntry) {
         delete(id: entry.id)
     }
 
     public func delete(id: UUID) {
-        pendingImageWrites.removeValue(forKey: id)?.task.cancel()
-        inFlightThumbnails.removeValue(forKey: id)?.cancel()
+        if let pending = pendingDeletes.removeValue(forKey: id) {
+            pending.task.cancel()
+            commitDelete(entry: pending.entry, id: id)
+            return
+        }
 
         let matching = entries.filter { $0.id == id }
         entries.removeAll { $0.id == id }
-        thumbnails.removeObject(forKey: id as NSUUID)
 
         if matching.isEmpty {
+            pendingImageWrites.removeValue(forKey: id)?.task.cancel()
+            inFlightThumbnails.removeValue(forKey: id)?.cancel()
+            thumbnails.removeObject(forKey: id as NSUUID)
             let fallbackPNG = directory.appendingPathComponent("\(id.uuidString).png")
-            Self.removeURLsInBackground([fallbackPNG])
+            Self.trashURLsInBackground([fallbackPNG])
+            saveIndex()
         } else {
-            let internalURLs = matching.filter { $0.externalFilePath == nil }.map { fileURL(for: $0) }
-            let externalURLs = matching.filter { $0.externalFilePath != nil }.flatMap { externalFilesForEntry($0) }
-            Self.removeURLsInBackground(internalURLs)
-            Self.trashURLsInBackground(externalURLs)
+            for item in matching {
+                commitDelete(entry: item, id: id)
+            }
+        }
+    }
+
+    private func commitDelete(entry: HistoryEntry, id: UUID) {
+        pendingImageWrites.removeValue(forKey: id)?.task.cancel()
+        inFlightThumbnails.removeValue(forKey: id)?.cancel()
+        thumbnails.removeObject(forKey: id as NSUUID)
+
+        if entry.externalFilePath == nil {
+            Self.trashURLsInBackground([fileURL(for: entry)])
+        } else {
+            Self.trashURLsInBackground(externalFilesForEntry(entry))
         }
         saveIndex()
     }

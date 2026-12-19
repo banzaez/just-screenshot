@@ -45,7 +45,8 @@ public final class AreaOverlayWindow: NSWindow {
         onCompleteRect: @escaping (CGRect) -> Void,
         onCompleteWindow: @escaping (SCWindow) -> Void,
         onCancel: @escaping () -> Void,
-        onNeedBackgroundSample: (() -> Void)? = nil
+        onNeedBackgroundSample: (() -> Void)? = nil,
+        onColorPicked: ((String) -> Void)? = nil
     ) {
         screenID = screen.displayID
         setFrame(screen.frame, display: false)
@@ -66,7 +67,8 @@ public final class AreaOverlayWindow: NSWindow {
                 onCompleteRect: onCompleteRect,
                 onCompleteWindow: onCompleteWindow,
                 onCancel: onCancel,
-                onNeedBackgroundSample: onNeedBackgroundSample
+                onNeedBackgroundSample: onNeedBackgroundSample,
+                onColorPicked: onColorPicked
             )
             contentView = view
             return
@@ -80,7 +82,8 @@ public final class AreaOverlayWindow: NSWindow {
             onCompleteRect: onCompleteRect,
             onCompleteWindow: onCompleteWindow,
             onCancel: onCancel,
-            onNeedBackgroundSample: onNeedBackgroundSample
+            onNeedBackgroundSample: onNeedBackgroundSample,
+            onColorPicked: onColorPicked
         )
     }
     
@@ -112,7 +115,8 @@ public final class AreaOverlayWindow: NSWindow {
         onCompleteRect: @escaping (CGRect) -> Void,
         onCompleteWindow: @escaping (SCWindow) -> Void,
         onCancel: @escaping () -> Void,
-        onNeedBackgroundSample: (() -> Void)? = nil
+        onNeedBackgroundSample: (() -> Void)? = nil,
+        onColorPicked: ((String) -> Void)? = nil
     ) -> AreaOverlayWindow {
         configure(
             screen: screen,
@@ -122,7 +126,8 @@ public final class AreaOverlayWindow: NSWindow {
             onCompleteRect: onCompleteRect,
             onCompleteWindow: onCompleteWindow,
             onCancel: onCancel,
-            onNeedBackgroundSample: onNeedBackgroundSample
+            onNeedBackgroundSample: onNeedBackgroundSample,
+            onColorPicked: onColorPicked
         )
         return self
     }

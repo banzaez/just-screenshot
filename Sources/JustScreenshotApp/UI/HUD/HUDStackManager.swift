@@ -28,13 +28,18 @@ final class HUDStackManager {
         }
     }
 
-    static let width: CGFloat = 362
+    static let width: CGFloat = 402
     static let height: CGFloat = 122
     private static let spacing: CGFloat = 10
     private static let margin: CGFloat = 24
     private static let maxVisible = 4
     private static let lifetime: UInt64 = 9_000_000_000
     private static let afterHoverLifetime: UInt64 = 3_000_000_000
+
+    private static var configuredLifetime: UInt64? {
+        let secs = AppSettings.shared.hudLifetimeSeconds
+        return secs > 0 ? UInt64(secs) * 1_000_000_000 : nil
+    }
 
     private var entries: [Entry] = [] // новые — первые
     private var activeToastWindow: NSWindow?
@@ -84,7 +89,9 @@ final class HUDStackManager {
         while entries.count > Self.maxVisible, let oldest = entries.last {
             dismiss(id: oldest.id, relayout: false)
         }
-        startTimer(entry, nanoseconds: Self.lifetime)
+        if let life = Self.configuredLifetime {
+            startTimer(entry, nanoseconds: life)
+        }
         layout(on: screen)
     }
 

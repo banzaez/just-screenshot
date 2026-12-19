@@ -47,7 +47,7 @@ extension AppWindowManager {
         let window = makeGlassWindow(
             contentRect: NSRect(x: 0, y: 0, width: 880, height: 620),
             title: L("history.title"),
-            minSize: NSSize(width: 620, height: 460),
+            minSize: NSSize(width: 720, height: 460),
             rootView: view
         )
         window.center()
@@ -96,6 +96,31 @@ extension AppWindowManager {
         managed.bringToFront()
     }
 
+    // MARK: - Онбординг первого запуска
+
+    public func showOnboardingIfNeeded() {
+        guard !AppSettings.shared.hasCompletedOnboarding else { return }
+        showOnboarding()
+    }
+
+    public func showOnboarding() {
+        let holder = OnboardingWindowHolder()
+        let view = OnboardingWindowView {
+            holder.window?.close()
+            holder.window = nil
+        }
+        let window = makeGlassWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 560, height: 420),
+            title: L("onboarding.title"),
+            minSize: NSSize(width: 540, height: 400),
+            rootView: view
+        )
+        window.center()
+        holder.window = window
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
     // MARK: - Открыть изображение / из буфера
 
     public func openImageFromDisk() {
@@ -121,4 +146,9 @@ extension AppWindowManager {
         }
         openAnnotationEditor(item: CapturedItem(image: image, rect: .zero))
     }
+}
+
+@MainActor
+private final class OnboardingWindowHolder {
+    var window: NSWindow?
 }

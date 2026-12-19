@@ -91,11 +91,11 @@ struct HotkeysSettingsTab: View {
                         onRecordAlternate: { newKey in
                             assignShortcut(newKey, to: .alternate(desc.action))
                         },
-                        onClearPrimary: desc.action == .history ? {
+                        onClearPrimary: {
                             clearConflictWarning()
-                            settings.shortcutHistory = nil
+                            setPrimaryShortcut(nil, for: desc.action)
                             AppWindowManager.shared.reloadGlobalHotkeys()
-                        } : nil,
+                        },
                         onClearAlternate: {
                             clearConflictWarning()
                             setAlternateShortcut(nil, for: desc.action)
@@ -115,6 +115,28 @@ struct HotkeysSettingsTab: View {
             }
             .padding(.horizontal, 6)
             .padding(.top, 4)
+
+            if settings.hasSystemScreenshotConflict {
+                HStack(spacing: 8) {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundColor(.orange)
+                        .font(.system(size: 12))
+                    Text(L("settings.hotkeys.macos_conflict_note"))
+                        .font(.system(size: 11))
+                        .foregroundColor(.primary.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.orange.opacity(0.10))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.orange.opacity(0.28), lineWidth: 1)
+                )
+            }
         }
         .onDisappear {
             conflictDismissTask?.cancel()
@@ -138,7 +160,7 @@ struct HotkeysSettingsTab: View {
         AppWindowManager.shared.reloadGlobalHotkeys()
     }
 
-    private func setPrimaryShortcut(_ shortcut: ShortcutKey, for action: AppSettings.ShortcutAction) {
+    private func setPrimaryShortcut(_ shortcut: ShortcutKey?, for action: AppSettings.ShortcutAction) {
         switch action {
         case .area: settings.shortcutArea = shortcut
         case .window: settings.shortcutWindow = shortcut

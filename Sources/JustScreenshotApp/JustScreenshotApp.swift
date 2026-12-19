@@ -9,6 +9,13 @@ struct JustScreenshotApp: App {
     private var updaterManager = UpdaterManager.shared
     private var permissions = PermissionsMonitor.shared
 
+    init() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            AppWindowManager.shared.showOnboardingIfNeeded()
+        }
+    }
+
     private var statusBarState: StatusBarIcon.State {
         if windowManager.isRecording {
             return .recording(paused: windowManager.isRecordingPaused)

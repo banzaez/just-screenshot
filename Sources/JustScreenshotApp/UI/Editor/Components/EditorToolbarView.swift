@@ -9,6 +9,8 @@ public struct EditorToolbarView: View {
     
     public let zoomPercent: Int
     public let isFitMode: Bool
+    public let isAutoRedacting: Bool
+    public let isRecognizingOCR: Bool
     public let canUndo: Bool
     public let canRedo: Bool
     public let onUndo: () -> Void
@@ -18,6 +20,7 @@ public struct EditorToolbarView: View {
     public let onFit: () -> Void
     public let onActualSize: () -> Void
     public let onAutoRedact: () -> Void
+    public let onCopyOCR: () -> Void
     
     public init(
         selectedTool: Binding<AnnotationTool>,
@@ -25,6 +28,8 @@ public struct EditorToolbarView: View {
         lineWidth: Binding<CGFloat>,
         zoomPercent: Int,
         isFitMode: Bool,
+        isAutoRedacting: Bool = false,
+        isRecognizingOCR: Bool = false,
         canUndo: Bool,
         canRedo: Bool,
         onUndo: @escaping () -> Void,
@@ -33,13 +38,16 @@ public struct EditorToolbarView: View {
         onZoomOut: @escaping () -> Void,
         onFit: @escaping () -> Void,
         onActualSize: @escaping () -> Void,
-        onAutoRedact: @escaping () -> Void
+        onAutoRedact: @escaping () -> Void,
+        onCopyOCR: @escaping () -> Void = {}
     ) {
         self._selectedTool = selectedTool
         self._selectedColor = selectedColor
         self._lineWidth = lineWidth
         self.zoomPercent = zoomPercent
         self.isFitMode = isFitMode
+        self.isAutoRedacting = isAutoRedacting
+        self.isRecognizingOCR = isRecognizingOCR
         self.canUndo = canUndo
         self.canRedo = canRedo
         self.onUndo = onUndo
@@ -49,6 +57,7 @@ public struct EditorToolbarView: View {
         self.onFit = onFit
         self.onActualSize = onActualSize
         self.onAutoRedact = onAutoRedact
+        self.onCopyOCR = onCopyOCR
     }
     
     public var body: some View {
@@ -133,7 +142,23 @@ public struct EditorToolbarView: View {
     
     private var historyCapsule: some View {
         HStack(spacing: 2) {
-            EditorIconButton("eye.slash", title: L("editor.auto_redact"), width: 26, action: onAutoRedact)
+            if isRecognizingOCR {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 26, height: 24)
+            } else {
+                EditorIconButton("text.viewfinder", title: L("hud.ocr_button"), width: 26, action: onCopyOCR)
+            }
+            if isAutoRedacting {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 26, height: 24)
+            } else {
+                EditorIconButton("eye.slash", title: L("editor.auto_redact"), width: 26, action: onAutoRedact)
+            }
+            Divider()
+                .frame(height: 16)
+                .padding(.horizontal, 2)
             EditorIconButton("arrow.uturn.backward", title: L("editor.undo"), width: 26, action: onUndo)
                 .opacity(canUndo ? 1 : 0.35)
                 .disabled(!canUndo)

@@ -120,7 +120,7 @@ struct CaptureAndGeometryTests {
         let settings = AppSettings(defaults: defaults)
         #expect(settings.shortcutHistory == nil)
 
-        let conflictWithWindow = settings.shortcutWindow
+        let conflictWithWindow = settings.shortcutWindow!
         #expect(settings.hasConflict(conflictWithWindow, excludingTargetID: "primary:area"))
         #expect(!settings.hasConflict(conflictWithWindow, excludingTargetID: "primary:window"))
 

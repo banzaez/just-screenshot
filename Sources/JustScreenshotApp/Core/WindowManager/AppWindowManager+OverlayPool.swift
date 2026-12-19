@@ -77,7 +77,10 @@ extension AppWindowManager {
                 onNeedBackgroundSample: needsSampler ? { [weak self, weak overlay] in
                     guard let self, let overlay else { return }
                     self.ensureSampler(for: overlay, token: token)
-                } : nil
+                } : nil,
+                onColorPicked: { [weak self] hex in
+                    self?.hudStack.showToast(text: L("hud.color_copied", hex), icon: "eyedropper")
+                }
             )
         }
         presentOverlays(overlays, onCancel: onCancel)

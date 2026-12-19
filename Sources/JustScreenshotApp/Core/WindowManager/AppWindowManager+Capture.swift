@@ -248,7 +248,9 @@ extension AppWindowManager {
         }
         history.add(item.image, id: item.id, preencodedPNG: pngData)
         SoundEffects.playShutter()
-        showQuickAccessHUD(item: item)
+        if AppSettings.shared.showQuickAccessHUD {
+            showQuickAccessHUD(item: item)
+        }
     }
 
     // MARK: - HUD
