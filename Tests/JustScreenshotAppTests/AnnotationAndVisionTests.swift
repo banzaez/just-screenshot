@@ -248,4 +248,20 @@ struct AnnotationEditorAndVisionTests {
         #expect(!TextRecognizer.passesLuhnCheck("4111 1111 1111 1112"))
         #expect(!TextRecognizer.passesLuhnCheck("123456"))
     }
+
+    @Test @MainActor func testOnboardingWindowManagedLifecycle() throws {
+        let wm = AppWindowManager.shared
+        wm.onboardingWindow?.closeSilently(runOnClose: true)
+        #expect(wm.onboardingWindow == nil)
+
+        wm.showOnboarding()
+        let managed = try #require(wm.onboardingWindow)
+        #expect(managed.window.isReleasedWhenClosed == false)
+        #expect(managed.window.contentView != nil)
+
+        managed.closeSilently(runOnClose: true)
+        #expect(wm.onboardingWindow == nil)
+        #expect(managed.window.contentView == nil)
+        #expect(managed.window.delegate == nil)
+    }
 }

@@ -104,21 +104,29 @@ extension AppWindowManager {
     }
 
     public func showOnboarding() {
-        let holder = OnboardingWindowHolder()
-        let view = OnboardingWindowView {
-            holder.window?.close()
-            holder.window = nil
+        if let existing = onboardingWindow {
+            existing.bringToFront()
+            return
+        }
+        let view = OnboardingWindowView { [weak self] in
+            guard let self else { return }
+            let managed = self.onboardingWindow
+            self.onboardingWindow = nil
+            managed?.closeSilently(runOnClose: false)
         }
         let window = makeGlassWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 420),
+            contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
             title: L("onboarding.title"),
-            minSize: NSSize(width: 540, height: 400),
+            minSize: NSSize(width: 580, height: 500),
             rootView: view
         )
         window.center()
-        holder.window = window
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+
+        let managed = ManagedWindow(window: window) { [weak self] _ in
+            self?.onboardingWindow = nil
+        }
+        onboardingWindow = managed
+        managed.bringToFront()
     }
 
     // MARK: - Открыть изображение / из буфера
@@ -146,9 +154,4 @@ extension AppWindowManager {
         }
         openAnnotationEditor(item: CapturedItem(image: image, rect: .zero))
     }
-}
-
-@MainActor
-private final class OnboardingWindowHolder {
-    var window: NSWindow?
 }

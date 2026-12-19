@@ -29,21 +29,25 @@ public struct OnboardingWindowView: View {
                     Spacer()
                 }
 
-                if step == 0 {
-                    PermissionsStatusCard()
-                } else {
-                    GlassCard {
-                        VStack(alignment: .leading, spacing: 12) {
-                            hotkeyRow(icon: "crop", title: L("settings.hotkeys.area_title"), shortcut: settings.shortcutArea?.displayString ?? "—")
-                            GlassDivider()
-                            hotkeyRow(icon: "macwindow", title: L("settings.hotkeys.window_title"), shortcut: settings.shortcutWindow?.displayString ?? "—")
-                            GlassDivider()
-                            hotkeyRow(icon: "record.circle.fill", title: L("settings.hotkeys.record_title"), shortcut: settings.shortcutRecording?.displayString ?? "—")
+                ScrollView {
+                    Group {
+                        if step == 0 {
+                            PermissionsStatusCard()
+                        } else {
+                            GlassCard {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    hotkeyRow(icon: "crop", title: L("settings.hotkeys.area_title"), shortcut: settings.shortcutArea?.displayString ?? "—")
+                                    GlassDivider()
+                                    hotkeyRow(icon: "macwindow", title: L("settings.hotkeys.window_title"), shortcut: settings.shortcutWindow?.displayString ?? "—")
+                                    GlassDivider()
+                                    hotkeyRow(icon: "record.circle.fill", title: L("settings.hotkeys.record_title"), shortcut: settings.shortcutRecording?.displayString ?? "—")
+                                }
+                            }
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-
-                Spacer(minLength: 0)
+                .scrollIndicators(.automatic)
 
                 HStack {
                     HStack(spacing: 6) {
@@ -79,7 +83,7 @@ public struct OnboardingWindowView: View {
             }
             .padding(24)
         }
-        .frame(width: 560, height: 420)
+        .frame(minWidth: 580, idealWidth: 620, minHeight: 500, idealHeight: 560)
     }
 
     private func hotkeyRow(icon: String, title: String, shortcut: String) -> some View {
