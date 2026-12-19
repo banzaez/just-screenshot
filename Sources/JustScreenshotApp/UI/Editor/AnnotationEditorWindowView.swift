@@ -15,6 +15,11 @@ public struct AnnotationEditorWindowView: View {
     @State private var blurredImage: NSImage?
     @State private var justCopied: Bool = false
     @State private var justCopiedTask: Task<Void, Never>?
+    @State private var isAutoRedacting: Bool = false
+    @State private var isRecognizingOCR: Bool = false
+    @State private var lastMagnification: CGFloat = 1.0
+    @State private var editorToast: (text: String, icon: String)?
+    @State private var editorToastTask: Task<Void, Never>?
 
     public init(
         model: AnnotationEditorModel,
@@ -57,12 +62,33 @@ public struct AnnotationEditorWindowView: View {
         fitMode = false
     }
 
+    private func showEditorToast(_ text: String, icon: String) {
+        editorToastTask?.cancel()
+        withAnimation(.easeOut(duration: 0.18)) {
+            editorToast = (text: text, icon: icon)
+        }
+        editorToastTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2.4))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                editorToast = nil
+            }
+        }
+    }
+
     private func autoRedactSensitiveData() {
+        guard !isAutoRedacting else { return }
         let targetImage = model.currentBaseImage
         let targetRevision = model.imageRevision
+        isAutoRedacting = true
         Task { @MainActor in
+            defer { isAutoRedacting = false }
             let regions = await TextRecognizer.findSensitiveRegions(in: targetImage)
-            guard !regions.isEmpty, model.imageRevision == targetRevision else { return }
+            guard model.imageRevision == targetRevision else { return }
+            guard !regions.isEmpty else {
+                showEditorToast(L("editor.auto_redact_none"), icon: "eye.slash")
+                return
+            }
 
             model.commitItemsMutation { list in
                 for rect in regions {
@@ -72,6 +98,23 @@ public struct AnnotationEditorWindowView: View {
                         endPoint: CGPoint(x: rect.maxX, y: rect.maxY)
                     ))
                 }
+            }
+            showEditorToast(L("editor.auto_redact_done", regions.count), icon: "checkmark.shield.fill")
+        }
+    }
+
+    private func copyOCRFromEditor() {
+        guard !isRecognizingOCR else { return }
+        let targetImage = model.currentBaseImage
+        isRecognizingOCR = true
+        Task { @MainActor in
+            defer { isRecognizingOCR = false }
+            let text = await TextRecognizer.recognize(in: targetImage)
+            if text.isEmpty {
+                showEditorToast(L("hud.ocr_not_found"), icon: "text.viewfinder")
+            } else {
+                ImageExporter.copyText(text)
+                showEditorToast(L("hud.ocr_copied", text.count), icon: "checkmark.circle.fill")
             }
         }
     }
@@ -86,6 +129,8 @@ public struct AnnotationEditorWindowView: View {
             lineWidth: $model.lineWidth,
             zoomPercent: Int((zoom * 100).rounded()),
             isFitMode: fitMode,
+            isAutoRedacting: isAutoRedacting,
+            isRecognizingOCR: isRecognizingOCR,
             canUndo: model.canUndo,
             canRedo: model.canRedo,
             onUndo: { model.undo() },
@@ -94,7 +139,8 @@ public struct AnnotationEditorWindowView: View {
             onZoomOut: { setZoom(zoom / 1.25) },
             onFit: { fitMode = true },
             onActualSize: { setZoom(1.0) },
-            onAutoRedact: autoRedactSensitiveData
+            onAutoRedact: autoRedactSensitiveData,
+            onCopyOCR: copyOCRFromEditor
         )
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -185,6 +231,18 @@ public struct AnnotationEditorWindowView: View {
                         )
                         .background(Color(nsColor: .underPageBackgroundColor))
                     }
+                    .simultaneousGesture(
+                        MagnifyGesture()
+                            .onChanged { value in
+                                let base = fitMode ? fitScale : manualZoom
+                                let delta = value.magnification / max(0.01, lastMagnification)
+                                lastMagnification = value.magnification
+                                setZoom(base * delta)
+                            }
+                            .onEnded { _ in
+                                lastMagnification = 1.0
+                            }
+                    )
                     .onChange(of: geo.size, initial: true) { _, newSize in
                         fitScale = computeFit(for: newSize)
                     }
@@ -228,6 +286,28 @@ public struct AnnotationEditorWindowView: View {
                 .padding(.vertical, 8)
                 .background(.ultraThinMaterial)
             }
+
+            if let toast = editorToast {
+                VStack {
+                    Spacer()
+                    HStack(spacing: 8) {
+                        Image(systemName: toast.icon)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text(toast.text)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(Color.black.opacity(0.82)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+                    .padding(.bottom, 64)
+                }
+                .allowsHitTesting(false)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
         }
         .frame(minWidth: 900, minHeight: 560)
         .onAppear {
@@ -235,6 +315,7 @@ public struct AnnotationEditorWindowView: View {
         }
         .onDisappear {
             justCopiedTask?.cancel()
+            editorToastTask?.cancel()
             model.flushPendingEdits()
         }
         .task(id: blurTaskKey) {
@@ -278,7 +359,7 @@ public struct AnnotationEditorWindowView: View {
             if let custom = onSaveToHistory {
                 custom(finalImage)
             } else {
-                HistoryStore.shared.add(finalImage)
+                HistoryStore.shared.updateImage(finalImage, for: model.capturedItem.id)
             }
             model.markSaved()
         }

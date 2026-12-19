@@ -160,6 +160,21 @@ public final class VideoEditorModel {
     public var isExporting: Bool = false
     public var exportProgress: Double = 0.0
     public var exportStatusText: String = ""
+    public var exportStartTime: Date?
+    public var exportEstimatedSizeText: String = ""
+
+    // Undo / Redo для trim, crop и аннотаций
+    public struct EditSnapshot: Equatable {
+        var trimStart: Double
+        var trimEnd: Double
+        var hasUserEditedTrim: Bool
+        var cropRect: CGRect
+        var annotations: [VideoAnnotationItem]
+    }
+    @ObservationIgnored private var undoStack: [EditSnapshot] = []
+    @ObservationIgnored private var redoStack: [EditSnapshot] = []
+    public private(set) var canUndo: Bool = false
+    public private(set) var canRedo: Bool = false
 
     // Превью-кадры таймлайна (thumbnails)
     public var thumbnails: [NSImage] = []
@@ -556,7 +571,86 @@ public final class VideoEditorModel {
         annotations.contains(where: { $0.type == .blur })
     }
 
+    public func pushUndoSnapshot() {
+        let snap = EditSnapshot(
+            trimStart: trimStart,
+            trimEnd: trimEnd,
+            hasUserEditedTrim: hasUserEditedTrim,
+            cropRect: cropRect,
+            annotations: annotations
+        )
+        if undoStack.last == snap { return }
+        undoStack.append(snap)
+        if undoStack.count > 40 {
+            undoStack.removeFirst()
+        }
+        redoStack.removeAll()
+        canUndo = !undoStack.isEmpty
+        canRedo = false
+    }
+
+    public func undo() {
+        guard let prev = undoStack.popLast() else { return }
+        let current = EditSnapshot(
+            trimStart: trimStart,
+            trimEnd: trimEnd,
+            hasUserEditedTrim: hasUserEditedTrim,
+            cropRect: cropRect,
+            annotations: annotations
+        )
+        redoStack.append(current)
+        applySnapshot(prev)
+        canUndo = !undoStack.isEmpty
+        canRedo = !redoStack.isEmpty
+    }
+
+    public func redo() {
+        guard let next = redoStack.popLast() else { return }
+        let current = EditSnapshot(
+            trimStart: trimStart,
+            trimEnd: trimEnd,
+            hasUserEditedTrim: hasUserEditedTrim,
+            cropRect: cropRect,
+            annotations: annotations
+        )
+        undoStack.append(current)
+        applySnapshot(next)
+        canUndo = !undoStack.isEmpty
+        canRedo = !redoStack.isEmpty
+    }
+
+    private func applySnapshot(_ snap: EditSnapshot) {
+        isRestoringState = true
+        trimStart = snap.trimStart
+        trimEnd = snap.trimEnd
+        hasUserEditedTrim = snap.hasUserEditedTrim
+        cropRect = snap.cropRect
+        annotations = snap.annotations
+        isRestoringState = false
+        scheduleStateSave()
+    }
+
+    public func setTrimInAtPlayhead() {
+        pushUndoSnapshot()
+        hasUserEditedTrim = true
+        trimStart = max(0, min(currentTime, trimEnd - 0.2))
+    }
+
+    public func setTrimOutAtPlayhead() {
+        pushUndoSnapshot()
+        hasUserEditedTrim = true
+        trimEnd = min(duration, max(currentTime, trimStart + 0.2))
+    }
+
+    public func resetTrim() {
+        pushUndoSnapshot()
+        hasUserEditedTrim = false
+        trimStart = 0
+        trimEnd = duration
+    }
+
     public func addAnnotation(type: VideoAnnotationType = .blur) {
+        pushUndoSnapshot()
         let offset = CGFloat(annotations.count % 5) * 0.035
         let rect = CGRect(
             x: min(0.65, 0.30 + offset),
@@ -576,6 +670,7 @@ public final class VideoEditorModel {
     }
 
     public func removeAnnotation(id: UUID) {
+        pushUndoSnapshot()
         if selectedAnnotationID == id {
             selectedAnnotationID = nil
         }

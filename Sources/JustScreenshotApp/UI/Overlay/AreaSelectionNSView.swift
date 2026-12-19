@@ -11,11 +11,13 @@ final class AreaSelectionNSView: NSView {
     private var onCompleteWindow: (SCWindow) -> Void
     private var onCancel: () -> Void
     private var onNeedBackgroundSample: (() -> Void)?
+    private var onColorPicked: ((String) -> Void)?
 
     private var isDragging = false
     private var isShiftPressed = false
     private var isOptionPressed = false
     private var isWindowPickClick = false
+    private var isWindowModeToggled = false
     private var startPoint: CGPoint?
     private var currentPoint: CGPoint?
     private var hoveredWindow: SCWindow?
@@ -24,7 +26,7 @@ final class AreaSelectionNSView: NSView {
     private var globalFlagsMonitor: Any?
 
     private var isWindowSelectionActive: Bool {
-        mode == .windowOnly || (isShiftPressed && !isDragging)
+        mode == .windowOnly || ((isShiftPressed || isWindowModeToggled) && !isDragging)
     }
 
     private var isColorLoupeActive: Bool {
@@ -45,7 +47,8 @@ final class AreaSelectionNSView: NSView {
         onCompleteRect: @escaping (CGRect) -> Void,
         onCompleteWindow: @escaping (SCWindow) -> Void,
         onCancel: @escaping () -> Void,
-        onNeedBackgroundSample: (() -> Void)? = nil
+        onNeedBackgroundSample: (() -> Void)? = nil,
+        onColorPicked: ((String) -> Void)? = nil
     ) {
         self.screen = screen
         self.mode = mode
@@ -56,6 +59,7 @@ final class AreaSelectionNSView: NSView {
         self.onCompleteWindow = onCompleteWindow
         self.onCancel = onCancel
         self.onNeedBackgroundSample = onNeedBackgroundSample
+        self.onColorPicked = onColorPicked
         super.init(frame: frame)
 
         wantsLayer = true
@@ -90,7 +94,8 @@ final class AreaSelectionNSView: NSView {
         onCompleteRect: @escaping (CGRect) -> Void,
         onCompleteWindow: @escaping (SCWindow) -> Void,
         onCancel: @escaping () -> Void,
-        onNeedBackgroundSample: (() -> Void)? = nil
+        onNeedBackgroundSample: (() -> Void)? = nil,
+        onColorPicked: ((String) -> Void)? = nil
     ) {
         self.screen = screen
         self.mode = mode
@@ -101,8 +106,10 @@ final class AreaSelectionNSView: NSView {
         self.onCompleteWindow = onCompleteWindow
         self.onCancel = onCancel
         self.onNeedBackgroundSample = onNeedBackgroundSample
+        self.onColorPicked = onColorPicked
         isDragging = false
         isWindowPickClick = false
+        isWindowModeToggled = false
         isShiftPressed = NSEvent.modifierFlags.contains(.shift)
         startPoint = nil
         hoveredWindow = nil
@@ -149,6 +156,7 @@ final class AreaSelectionNSView: NSView {
         isShiftPressed = false
         isOptionPressed = false
         isWindowPickClick = false
+        isWindowModeToggled = false
         startPoint = nil
         currentPoint = nil
         hoveredWindow = nil
@@ -156,6 +164,7 @@ final class AreaSelectionNSView: NSView {
         sampler = ScreenPixelSampler(image: nil)
         hasSampler = false
         onNeedBackgroundSample = nil
+        onColorPicked = nil
         onCompleteRect = { _ in }
         onCompleteWindow = { _ in }
         onCancel = {}
@@ -208,11 +217,68 @@ final class AreaSelectionNSView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 {
+        let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+        switch event.keyCode {
+        case 53: // Escape
             onCancel()
-        } else {
+        case 49: // Space: переключение область ↔ окно (как в macOS ⌘⇧4)
+            if mode == .areaOnly && !isDragging {
+                isWindowModeToggled.toggle()
+                if isWindowModeToggled, let loc = currentPoint {
+                    hoveredWindow = windowUnderCursor(at: loc)
+                } else {
+                    hoveredWindow = nil
+                }
+                syncLayers()
+            }
+        case 36, 76: // Return / Enter
+            if isWindowSelectionActive, let hovered = hoveredWindow ?? currentPoint.flatMap({ windowUnderCursor(at: $0) }) {
+                onCompleteWindow(hovered)
+            } else if isDragging, let start = startPoint, let current = currentPoint {
+                let rect = selectionRect(from: start, to: current)
+                if rect.width > 5 && rect.height > 5 {
+                    let scRect = ScreenCoordinateSpace.quartzRect(fromScreenLocal: rect, screenFrame: screen.frame)
+                    isHidden = true
+                    window?.alphaValue = 0
+                    CATransaction.flush()
+                    onCompleteRect(scRect)
+                }
+            } else if mode != .windowOnly {
+                captureFullCurrentScreen()
+            }
+        case 3: // F: захватить весь текущий экран
+            if mode != .windowOnly && !isDragging {
+                captureFullCurrentScreen()
+            }
+        case 123: // Left arrow
+            nudgeCursor(dx: -step, dy: 0)
+        case 124: // Right arrow
+            nudgeCursor(dx: step, dy: 0)
+        case 125: // Down arrow (AppKit origin bottom-left)
+            nudgeCursor(dx: 0, dy: -step)
+        case 126: // Up arrow
+            nudgeCursor(dx: 0, dy: step)
+        default:
             super.keyDown(with: event)
         }
+    }
+
+    private func nudgeCursor(dx: CGFloat, dy: CGFloat) {
+        let base = currentPoint ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        let next = clampedPoint(CGPoint(x: base.x + dx, y: base.y + dy))
+        currentPoint = next
+        if isWindowSelectionActive {
+            hoveredWindow = windowUnderCursor(at: next)
+        }
+        syncLayers()
+    }
+
+    private func captureFullCurrentScreen() {
+        let scRect = ScreenCoordinateSpace.quartzRect(fromScreenLocal: bounds, screenFrame: screen.frame)
+        isHidden = true
+        window?.alphaValue = 0
+        CATransaction.flush()
+        onCompleteRect(scRect)
     }
 
     override func flagsChanged(with event: NSEvent) {
@@ -230,7 +296,9 @@ final class AreaSelectionNSView: NSView {
             if let hex = sampler.getPixelHex(at: screenPoint, viewBounds: bounds) {
                 ImageExporter.copyText(hex)
                 SoundEffects.playTick()
+                let callback = onColorPicked
                 onCancel()
+                callback?(hex)
                 return
             }
         }
@@ -263,6 +331,7 @@ final class AreaSelectionNSView: NSView {
             isDragging = true
             hoveredWindow = nil
         }
+        isShiftPressed = event.modifierFlags.contains(.shift)
         syncLayers()
     }
 
@@ -456,11 +525,19 @@ final class AreaSelectionNSView: NSView {
     }
 
     private func selectionRect(from start: CGPoint, to current: CGPoint) -> CGRect {
-        CGRect(
-            x: min(start.x, current.x),
-            y: min(start.y, current.y),
-            width: abs(start.x - current.x),
-            height: abs(start.y - current.y)
+        var dx = current.x - start.x
+        var dy = current.y - start.y
+        if isShiftPressed && isDragging {
+            let side = max(abs(dx), abs(dy))
+            dx = dx < 0 ? -side : side
+            dy = dy < 0 ? -side : side
+        }
+        let target = CGPoint(x: start.x + dx, y: start.y + dy)
+        return CGRect(
+            x: min(start.x, target.x),
+            y: min(start.y, target.y),
+            width: abs(target.x - start.x),
+            height: abs(target.y - start.y)
         ).intersection(bounds)
     }
 

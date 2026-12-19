@@ -153,6 +153,11 @@ public struct QuickAccessOverlayView: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
+                        Text(pixelDimensionsText)
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+
                         if let qr = detectedQR {
                             Button {
                                 handleQRAction(qr)
@@ -162,6 +167,7 @@ public struct QuickAccessOverlayView: View {
                                     Text(isURL(qr) ? L("hud.qr_open_link") : L("hud.qr_copy"))
                                 }
                                 .font(.system(size: 10, weight: .semibold))
+                                .lineLimit(1)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Color.accentColor.opacity(0.18))
@@ -170,11 +176,6 @@ public struct QuickAccessOverlayView: View {
                             }
                             .buttonStyle(.plain)
                             .help(qr)
-                        } else {
-                            Text(pixelDimensionsText)
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
                         }
                     }
                     .contentShape(Rectangle())
@@ -249,9 +250,17 @@ public struct QuickAccessOverlayView: View {
                             flash(text.isEmpty ? L("hud.ocr_not_found") : L("hud.ocr_copied", text.count))
                         }
                     }
+
+                    HUDActionIconButton(
+                        icon: "square.and.arrow.up",
+                        style: .secondary,
+                        tooltip: L("hud.share")
+                    ) {
+                        shareImage()
+                    }
                 }
             }
-            .frame(width: 194)
+            .frame(width: 234)
         }
         .padding(12)
         .frame(width: HUDStackManager.width, height: HUDStackManager.height)
@@ -302,6 +311,14 @@ public struct QuickAccessOverlayView: View {
             flash(L("hud.qr_opened"))
         } else {
             flash(L("hud.qr_copied"))
+        }
+    }
+
+    private func shareImage() {
+        let picker = NSSharingServicePicker(items: [item.image])
+        if let contentView = NSApp.keyWindow?.contentView ?? NSApp.windows.first(where: { $0.title == JustScreenshotWindowTitles.quickAccessHUD })?.contentView {
+            let rect = NSRect(x: contentView.bounds.midX, y: contentView.bounds.midY, width: 1, height: 1)
+            picker.show(relativeTo: rect, of: contentView, preferredEdge: .minY)
         }
     }
 }

@@ -13,6 +13,10 @@ public struct PinnedImageView: View {
     @State private var opacity: Double = 1.0
     @State private var showOpacityBadge = false
     @State private var opacityHideTask: Task<Void, Never>?
+    @State private var statusToast: String?
+    @State private var statusToastTask: Task<Void, Never>?
+    @State private var justCopied = false
+    @State private var justCopiedTask: Task<Void, Never>?
 
     public init(
         image: NSImage,
@@ -52,6 +56,32 @@ public struct PinnedImageView: View {
         }
     }
 
+    private func flashToast(_ text: String, duration: Double = 2.6) {
+        statusToastTask?.cancel()
+        withAnimation(.easeOut(duration: 0.16)) {
+            statusToast = text
+        }
+        statusToastTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(duration))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                statusToast = nil
+            }
+        }
+    }
+
+    private func triggerCopy() {
+        ImageExporter.copyToClipboard(image)
+        flashToast(L("hud.copied"), duration: 1.4)
+        withAnimation(.easeInOut(duration: 0.15)) { justCopied = true }
+        justCopiedTask?.cancel()
+        justCopiedTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.4))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.15)) { justCopied = false }
+        }
+    }
+
     public var body: some View {
         ZStack {
             Image(nsImage: image)
@@ -71,6 +101,23 @@ public struct PinnedImageView: View {
                     .background(Capsule().fill(Color.black.opacity(0.78)))
                     .shadow(color: .black.opacity(0.3), radius: 6, x: 0, y: 3)
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+
+            if let statusToast {
+                VStack {
+                    Spacer()
+                    Text(statusToast)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.black.opacity(0.82)))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
+                        .shadow(color: .black.opacity(0.3), radius: 6, x: 0, y: 2)
+                        .padding(.bottom, 10)
+                }
+                .allowsHitTesting(false)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
 
             if state.isClickThrough && !hovering {
@@ -102,8 +149,17 @@ public struct PinnedImageView: View {
                             let next = !state.isClickThrough
                             state.isClickThrough = next
                             onToggleClickThrough?(next)
+                            if next {
+                                flashToast(L("pin.click_through_hint"), duration: 3.0)
+                            }
                         }
 
+                        EditorIconButton(
+                            justCopied ? "checkmark" : "doc.on.doc",
+                            title: L("editor.copy"),
+                            width: 30,
+                            action: triggerCopy
+                        )
                         EditorIconButton("pencil", title: L("history.edit"), width: 30, action: onEdit)
                         EditorIconButton("xmark", title: L("pin.unpin"), width: 30, action: onClose)
                     }
@@ -146,6 +202,10 @@ public struct PinnedImageView: View {
         .onDisappear {
             opacityHideTask?.cancel()
             opacityHideTask = nil
+            statusToastTask?.cancel()
+            statusToastTask = nil
+            justCopiedTask?.cancel()
+            justCopiedTask = nil
         }
         .onDrag {
             ImageExporter.makeDragItemProvider(for: image)

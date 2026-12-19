@@ -49,14 +49,30 @@ struct PermissionsStatusCard: View {
                     actionIcon: "hand.raised",
                     onGrant: { permissions.requestAccessibility() }
                 )
+
+                if #available(macOS 15.0, *) {
+                    GlassDivider()
+
+                    permissionRow(
+                        icon: "mic.fill",
+                        iconColor: permissions.microphoneGranted ? .green : .secondary,
+                        title: L("permissions.microphone.title"),
+                        description: L("permissions.microphone.desc"),
+                        isGranted: permissions.microphoneGranted,
+                        isRequired: false,
+                        actionTitle: L("permissions.grant"),
+                        actionIcon: "mic",
+                        onGrant: { permissions.requestMicrophone() }
+                    )
+                }
             }
         }
         .onAppear {
             permissions.refresh()
         }
-        .task(id: permissions.screenRecordingGranted) {
-            guard !permissions.screenRecordingGranted else { return }
-            while !Task.isCancelled && !permissions.screenRecordingGranted {
+        .task(id: permissions.allGranted) {
+            guard !permissions.allGranted else { return }
+            while !Task.isCancelled && !permissions.allGranted {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
                 permissions.refresh()
             }

@@ -7,6 +7,7 @@ public struct VideoEditorWindowView: View {
     var onDelete: (() -> Void)?
     @State private var justCopied = false
     @State private var justCopiedTask: Task<Void, Never>?
+    @State private var confirmDelete = false
 
     public init(
         model: VideoEditorModel,
@@ -30,7 +31,7 @@ public struct VideoEditorWindowView: View {
                     onExportMP4: { performExport(format: .mp4) },
                     onExportGIF: { performExport(format: .gif) },
                     onExportWebP: { performExport(format: .webp) },
-                    onDelete: onDelete
+                    onDelete: onDelete != nil ? { confirmDelete = true } : nil
                 )
                 .zIndex(1)
 
@@ -198,6 +199,70 @@ public struct VideoEditorWindowView: View {
                         .help(L("video_editor.forward_1s"))
                         .accessibilityLabel(L("video_editor.forward_1s"))
 
+                        Divider().frame(height: 18)
+
+                        HStack(spacing: 10) {
+                            Button {
+                                model.setTrimInAtPlayhead()
+                            } label: {
+                                Image(systemName: "arrow.right.to.line")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .buttonStyle(.plain)
+                            .keyboardShortcut("i", modifiers: [])
+                            .help(L("video_editor.set_trim_in"))
+
+                            Button {
+                                model.setTrimOutAtPlayhead()
+                            } label: {
+                                Image(systemName: "arrow.left.to.line")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .buttonStyle(.plain)
+                            .keyboardShortcut("o", modifiers: [])
+                            .help(L("video_editor.set_trim_out"))
+
+                            if model.hasUserEditedTrim {
+                                Button {
+                                    model.resetTrim()
+                                } label: {
+                                    Image(systemName: "arrow.counterclockwise")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(.yellow)
+                                }
+                                .buttonStyle(.plain)
+                                .help(L("video_editor.reset_trim"))
+                            }
+                        }
+
+                        Divider().frame(height: 18)
+
+                        HStack(spacing: 10) {
+                            Button {
+                                model.undo()
+                            } label: {
+                                Image(systemName: "arrow.uturn.backward")
+                                    .font(.system(size: 12))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!model.canUndo)
+                            .opacity(model.canUndo ? 1 : 0.35)
+                            .keyboardShortcut("z", modifiers: [.command])
+                            .help(L("editor.undo"))
+
+                            Button {
+                                model.redo()
+                            } label: {
+                                Image(systemName: "arrow.uturn.forward")
+                                    .font(.system(size: 12))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!model.canRedo)
+                            .opacity(model.canRedo ? 1 : 0.35)
+                            .keyboardShortcut("z", modifiers: [.command, .shift])
+                            .help(L("editor.redo"))
+                        }
+
                         Spacer()
 
                         let effectiveDuration = max(0, (model.trimEnd - model.trimStart) / Double(max(0.1, model.playbackRate)))
@@ -225,6 +290,18 @@ public struct VideoEditorWindowView: View {
                         Text(model.exportStatusText)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(.white)
+                        HStack(spacing: 10) {
+                            if let eta = formattedExportETA() {
+                                Text(L("video_editor.export_eta", eta))
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                            }
+                            if !model.exportEstimatedSizeText.isEmpty {
+                                Text(L("video_editor.export_est_size", model.exportEstimatedSizeText))
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                         Button(L("video_editor.cancel_export")) {
                             model.cancelExport()
                         }
@@ -239,6 +316,30 @@ public struct VideoEditorWindowView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .confirmationDialog(
+            L("delete_confirm.title"),
+            isPresented: $confirmDelete,
+            titleVisibility: .visible
+        ) {
+            Button(L("history.delete_button"), role: .destructive) {
+                onDelete?()
+            }
+            Button(L("alert.cancel"), role: .cancel) {}
+        } message: {
+            Text(L("delete_confirm.message"))
+        }
+        .background(
+            Group {
+                Button("") { model.seek(to: model.currentTime - (1.0 / 30.0), exact: true) }
+                    .keyboardShortcut(.leftArrow, modifiers: [])
+                Button("") { model.seek(to: model.currentTime + (1.0 / 30.0), exact: true) }
+                    .keyboardShortcut(.rightArrow, modifiers: [])
+            }
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        )
         .onDisappear {
             justCopiedTask?.cancel()
         }
@@ -260,6 +361,37 @@ public struct VideoEditorWindowView: View {
                 return false
             }
         )
+    }
+
+    private func formattedExportETA() -> String? {
+        guard let start = model.exportStartTime, model.exportProgress >= 0.05 else { return nil }
+        let elapsed = Date().timeIntervalSince(start)
+        let remaining = max(0, elapsed * (1.0 - model.exportProgress) / model.exportProgress)
+        let secs = Int(remaining.rounded())
+        if secs >= 60 {
+            return String(format: "%d:%02d", secs / 60, secs % 60)
+        }
+        return "\(secs)s"
+    }
+
+    private func estimateExportSizeText(format: ExportFormat) -> String {
+        let trimDur = max(0.1, (model.trimEnd - model.trimStart) / Double(max(0.1, model.playbackRate)))
+        let totalDur = max(0.1, model.duration)
+        let ratio = min(1.0, trimDur / totalDur)
+        let srcBytes = (try? FileManager.default.attributesOfItem(atPath: model.videoURL.path)[.size] as? NSNumber)?.doubleValue ?? 0
+        let estBytes: Double
+        switch format {
+        case .mp4:
+            estBytes = srcBytes > 0 ? srcBytes * ratio : trimDur * 750_000
+        case .gif:
+            estBytes = max(120_000, trimDur * 1_100_000)
+        case .webp:
+            estBytes = max(80_000, trimDur * 420_000)
+        }
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useKB, .useMB]
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: Int64(estBytes))
     }
 
     private enum ExportFormat {
@@ -290,6 +422,8 @@ public struct VideoEditorWindowView: View {
         model.pause()
         model.isExporting = true
         model.exportProgress = 0.0
+        model.exportStartTime = Date()
+        model.exportEstimatedSizeText = estimateExportSizeText(format: .mp4)
         model.exportStatusText = L("video_editor.exporting_mp4")
 
         let options = model.currentExportOptions()
@@ -382,6 +516,8 @@ public struct VideoEditorWindowView: View {
 
         model.isExporting = true
         model.exportProgress = 0.0
+        model.exportStartTime = Date()
+        model.exportEstimatedSizeText = estimateExportSizeText(format: format)
 
         let options = model.currentExportOptions(gifFPS: 15)
         let sourceURL = model.videoURL

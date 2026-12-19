@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import Quartz
 
 /// Фильтр элементов истории
 public enum HistoryFilter: String, CaseIterable, Identifiable {
@@ -41,6 +42,11 @@ public struct HistoryWindowView: View {
     @State private var selectedFilter: HistoryFilter = .all
     @State private var searchText: String = ""
     @State private var confirmClear = false
+    @State private var selectedEntryID: UUID?
+    @State private var selectedEntryIDs: Set<UUID> = []
+    @State private var undoEntry: HistoryEntry?
+    @State private var undoHideTask: Task<Void, Never>?
+    @FocusState private var isSearchFocused: Bool
     @Namespace private var filterNamespace
 
     public init(
@@ -103,8 +109,74 @@ public struct HistoryWindowView: View {
         return dateStr.contains(query)
     }
 
+    private struct DateSection: Identifiable {
+        let id: String
+        let title: String
+        let entries: [HistoryEntry]
+    }
+
+    private func groupByDate(_ entries: [HistoryEntry]) -> [DateSection] {
+        let calendar = Calendar.current
+        var today: [HistoryEntry] = []
+        var yesterday: [HistoryEntry] = []
+        var thisWeek: [HistoryEntry] = []
+        var earlier: [HistoryEntry] = []
+
+        for entry in entries {
+            if calendar.isDateInToday(entry.date) {
+                today.append(entry)
+            } else if calendar.isDateInYesterday(entry.date) {
+                yesterday.append(entry)
+            } else if calendar.isDate(entry.date, equalTo: Date(), toGranularity: .weekOfYear) {
+                thisWeek.append(entry)
+            } else {
+                earlier.append(entry)
+            }
+        }
+
+        var result: [DateSection] = []
+        if !today.isEmpty { result.append(DateSection(id: "today", title: L("history.group.today"), entries: today)) }
+        if !yesterday.isEmpty { result.append(DateSection(id: "yesterday", title: L("history.group.yesterday"), entries: yesterday)) }
+        if !thisWeek.isEmpty { result.append(DateSection(id: "week", title: L("history.group.this_week"), entries: thisWeek)) }
+        if !earlier.isEmpty { result.append(DateSection(id: "earlier", title: L("history.group.earlier"), entries: earlier)) }
+        return result
+    }
+
+    private func toggleSelection(for entry: HistoryEntry) {
+        let commandHeld = NSEvent.modifierFlags.contains(.command)
+        if commandHeld {
+            if selectedEntryIDs.contains(entry.id) {
+                selectedEntryIDs.remove(entry.id)
+                if selectedEntryID == entry.id {
+                    selectedEntryID = selectedEntryIDs.first
+                }
+            } else {
+                selectedEntryIDs.insert(entry.id)
+                selectedEntryID = entry.id
+            }
+        } else {
+            selectedEntryID = entry.id
+            selectedEntryIDs = [entry.id]
+        }
+    }
+
+    private func deleteSelectedEntries(in visible: [HistoryEntry]) {
+        let ids = selectedEntryIDs.isEmpty ? (selectedEntryID.map { [$0] } ?? []) : Array(selectedEntryIDs)
+        guard !ids.isEmpty else { return }
+        if ids.count == 1, let entry = visible.first(where: { $0.id == ids[0] }) {
+            scheduleUndoableDelete(entry)
+        } else {
+            for id in ids {
+                store.delete(id: id)
+            }
+        }
+        selectedEntryID = nil
+        selectedEntryIDs.removeAll()
+    }
+
     public var body: some View {
         let summary = entriesSummary()
+        let sections = groupByDate(summary.visible)
 
         ZStack {
             GlassWindowBackground(showSpecularRim: false)
@@ -118,24 +190,108 @@ public struct HistoryWindowView: View {
                     emptyStateView
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: Self.gridColumns, spacing: 14) {
-                            ForEach(summary.visible) { entry in
-                                HistoryCard(
-                                    entry: entry,
-                                    onEdit: { onEdit(entry) },
-                                    onPin: { onPin(entry) },
-                                    onCopy: { onCopy(entry) }
-                                )
+                        LazyVStack(alignment: .leading, spacing: 18) {
+                            ForEach(sections) { section in
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text(section.title)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 4)
+
+                                    LazyVGrid(columns: Self.gridColumns, spacing: 14) {
+                                        ForEach(section.entries) { entry in
+                                            HistoryCard(
+                                                entry: entry,
+                                                isSelected: selectedEntryID == entry.id || selectedEntryIDs.contains(entry.id),
+                                                onSelect: { toggleSelection(for: entry) },
+                                                onEdit: { onEdit(entry) },
+                                                onPin: { onPin(entry) },
+                                                onCopy: { onCopy(entry) },
+                                                onDelete: { scheduleUndoableDelete(entry) }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                         .padding(18)
                     }
                 }
             }
+
+            if let pending = undoEntry {
+                VStack {
+                    Spacer()
+                    HStack(spacing: 12) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text(L("history.deleted_toast"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.primary)
+                        Button(L("history.undo_delete")) {
+                            undoHideTask?.cancel()
+                            store.undoDelete(id: pending.id)
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                undoEntry = nil
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(.ultraThinMaterial))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+                    .padding(.bottom, 18)
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
         }
-        .frame(minWidth: 620, minHeight: 460)
+        .frame(minWidth: 720, minHeight: 460)
+        .background(
+            Group {
+                Button("") { isSearchFocused = true }
+                    .keyboardShortcut("f", modifiers: [.command])
+                Button("") {
+                    guard !isSearchFocused,
+                          let id = selectedEntryID,
+                          let entry = summary.visible.first(where: { $0.id == id }) else { return }
+                    onCopy(entry)
+                }
+                .keyboardShortcut("c", modifiers: [.command])
+                Button("") {
+                    guard !isSearchFocused else { return }
+                    deleteSelectedEntries(in: summary.visible)
+                }
+                .keyboardShortcut(.delete, modifiers: [])
+                Button("") {
+                    guard !isSearchFocused,
+                          let id = selectedEntryID,
+                          let entry = summary.visible.first(where: { $0.id == id }),
+                          let url = store.existingFileURL(for: entry) else { return }
+                    HistoryQuickLookCoordinator.shared.preview(url: url)
+                }
+                .keyboardShortcut(.space, modifiers: [])
+                Button("") {
+                    guard !isSearchFocused,
+                          let id = selectedEntryID,
+                          let entry = summary.visible.first(where: { $0.id == id }) else { return }
+                    onEdit(entry)
+                }
+                .keyboardShortcut(.return, modifiers: [])
+            }
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        )
         .onAppear {
             store.pruneMissingFiles()
+        }
+        .onDisappear {
+            undoHideTask?.cancel()
         }
         .confirmationDialog(
             L("history.clear_confirm_title"),
@@ -146,6 +302,26 @@ public struct HistoryWindowView: View {
             Button(L("alert.cancel"), role: .cancel) {}
         } message: {
             Text(L("history.clear_confirm_message"))
+        }
+    }
+
+    private func scheduleUndoableDelete(_ entry: HistoryEntry) {
+        if selectedEntryID == entry.id {
+            selectedEntryID = nil
+        }
+        store.scheduleDelete(entry, undoWindowSeconds: 5.0)
+        undoHideTask?.cancel()
+        withAnimation(.easeOut(duration: 0.18)) {
+            undoEntry = entry
+        }
+        undoHideTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                if undoEntry?.id == entry.id {
+                    undoEntry = nil
+                }
+            }
         }
     }
 
@@ -172,6 +348,18 @@ public struct HistoryWindowView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
+
+            if isSearching {
+                GlassButton(title: L("history.clear_search"), icon: "xmark.circle") {
+                    searchText = ""
+                }
+                .padding(.top, 4)
+            } else if selectedFilter != .videos {
+                GlassButton(title: L("menu.capture_area"), icon: "crop") {
+                    AppWindowManager.shared.startAreaCapture()
+                }
+                .padding(.top, 4)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -285,6 +473,7 @@ public struct HistoryWindowView: View {
                 TextField(L("history.search_placeholder"), text: $searchText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
+                    .focused($isSearchFocused)
                     .frame(minWidth: 110, maxWidth: 180)
                 if !searchText.isEmpty {
                     Button {
@@ -311,11 +500,15 @@ public struct HistoryWindowView: View {
             )
 
             GlassButton(
-                title: L("history.clear_all"),
+                title: selectedEntryIDs.count > 1 ? "\(L("history.delete_button")) (\(selectedEntryIDs.count))" : L("history.clear_all"),
                 icon: "trash",
                 role: .destructive
             ) {
-                confirmClear = true
+                if selectedEntryIDs.count > 1 {
+                    deleteSelectedEntries(in: store.entries)
+                } else {
+                    confirmClear = true
+                }
             }
             .disabled(store.entries.isEmpty)
             .fixedSize()
@@ -330,9 +523,12 @@ public struct HistoryWindowView: View {
 
 private struct HistoryCard: View {
     let entry: HistoryEntry
+    let isSelected: Bool
+    let onSelect: () -> Void
     let onEdit: () -> Void
     let onPin: () -> Void
     let onCopy: () -> Void
+    let onDelete: () -> Void
 
     private var store = HistoryStore.shared
     private var localization = LocalizationManager.shared
@@ -344,14 +540,20 @@ private struct HistoryCard: View {
 
     init(
         entry: HistoryEntry,
+        isSelected: Bool = false,
+        onSelect: @escaping () -> Void = {},
         onEdit: @escaping () -> Void,
         onPin: @escaping () -> Void,
-        onCopy: @escaping () -> Void
+        onCopy: @escaping () -> Void,
+        onDelete: @escaping () -> Void
     ) {
         self.entry = entry
+        self.isSelected = isSelected
+        self.onSelect = onSelect
         self.onEdit = onEdit
         self.onPin = onPin
         self.onCopy = onCopy
+        self.onDelete = onDelete
         _thumbnail = State(initialValue: HistoryStore.shared.cachedThumbnail(for: entry))
     }
 
@@ -449,10 +651,9 @@ private struct HistoryCard: View {
                         HistoryCardActionButton(
                             icon: "trash",
                             title: L("history.delete_button"),
-                            isDestructive: true
-                        ) {
-                            store.delete(entry)
-                        }
+                            isDestructive: true,
+                            action: onDelete
+                        )
                     }
                     .padding(.horizontal, 6)
                     .padding(.vertical, 4)
@@ -471,7 +672,8 @@ private struct HistoryCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
-            .onTapGesture(perform: onEdit)
+            .onTapGesture(count: 2, perform: onEdit)
+            .onTapGesture(count: 1, perform: onSelect)
             .onDrag {
                 if let url = store.existingFileURL(for: entry) {
                     return NSItemProvider(object: url as NSURL)
@@ -533,14 +735,14 @@ private struct HistoryCard: View {
                 .strokeBorder(
                     LinearGradient(
                         stops: [
-                            .init(color: hovering ? Color.accentColor.opacity(0.7) : Color.white.opacity(0.28), location: 0.0),
-                            .init(color: hovering ? Color.accentColor.opacity(0.3) : Color.white.opacity(0.08), location: 0.4),
+                            .init(color: (hovering || isSelected) ? Color.accentColor.opacity(0.8) : Color.white.opacity(0.28), location: 0.0),
+                            .init(color: (hovering || isSelected) ? Color.accentColor.opacity(0.35) : Color.white.opacity(0.08), location: 0.4),
                             .init(color: Color.white.opacity(0.02), location: 1.0)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: hovering ? 1.5 : 1
+                    lineWidth: (hovering || isSelected) ? 1.5 : 1
                 )
         )
         .shadow(color: Color.black.opacity(hovering ? 0.12 : 0.04), radius: hovering ? 8 : 4, x: 0, y: hovering ? 4 : 2)
@@ -554,7 +756,7 @@ private struct HistoryCard: View {
             }
             Button(L("history.reveal_finder")) { store.revealInFinder(entry) }
             Divider()
-            Button(L("history.delete_button"), role: .destructive) { store.delete(entry) }
+            Button(L("history.delete_button"), role: .destructive, action: onDelete)
         }
     }
 
@@ -623,5 +825,31 @@ private struct HistoryCardActionButton: View {
         if isSuccess { return Color.green.opacity(0.22) }
         if isDestructive { return isHovered ? Color.red.opacity(0.85) : Color.red.opacity(0.22) }
         return isHovered ? Color.white.opacity(0.3) : Color.white.opacity(0.12)
+    }
+}
+
+@MainActor
+private final class HistoryQuickLookCoordinator: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+    static let shared = HistoryQuickLookCoordinator()
+    private var previewURL: URL?
+
+    func preview(url: URL) {
+        self.previewURL = url
+        guard let panel = QLPreviewPanel.shared() else { return }
+        if panel.isVisible {
+            panel.reloadData()
+        } else {
+            panel.dataSource = self
+            panel.delegate = self
+            panel.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    nonisolated func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+        MainActor.assumeIsolated { previewURL == nil ? 0 : 1 }
+    }
+
+    nonisolated func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
+        MainActor.assumeIsolated { previewURL as NSURL? }
     }
 }
