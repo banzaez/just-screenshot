@@ -11,7 +11,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer || true
@@ -22,5 +22,5 @@ jobs:
       - name: Run unit tests
         run: swift test
 
-      - name: Build release binary
-        run: swift build -c release
+      - name: Build release binary (arm64)
+        run: swift build -c release --arch arm64

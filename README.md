@@ -13,7 +13,7 @@
   <a href="https://github.com/banzaez/just-screenshot/releases"><img src="https://img.shields.io/github/v/release/banzaez/just-screenshot?color=34C759&label=Latest%20Release" alt="Release Version"></a>
   <img src="https://img.shields.io/badge/macOS-14.0%2B%20Sonoma%20%7C%2015.0%2B%20Sequoia-007AFF?logo=apple" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Swift-6.2-F05138?logo=swift" alt="Swift 6.2">
-  <img src="https://img.shields.io/badge/Architecture-Universal%20(Apple%20Silicon%20%2F%20Intel)-5856D6" alt="Universal Architecture">
+  <img src="https://img.shields.io/badge/Architecture-Apple%20Silicon%20(arm64)-5856D6" alt="Apple Silicon (arm64)">
   <img src="https://img.shields.io/badge/Privacy-100%25%20On--Device-34C759" alt="100% On-Device Privacy">
   <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License">
 </p>
@@ -141,8 +141,8 @@ All shortcuts are globally registered and fully configurable in **Settings → H
 
 ## 📋 System Requirements
 
-- **macOS**: 14.0 (Sonoma) or newer (fully optimized for macOS 15 Sequoia)
-- **Hardware**: Universal Binary supporting both **Apple Silicon** (M1/M2/M3/M4) and **Intel** architectures
+- **macOS**: 14.0 (Sonoma) or newer (ready for macOS 27 & macOS 28)
+- **Hardware**: **Apple Silicon** (`arm64` only — M1 or newer)
 - **Permissions**: Requires *Screen Recording* and optional *Microphone* / *Accessibility* permissions (guided by macOS system prompts)
 
 ---
@@ -170,9 +170,8 @@ make menu
 make run
 # (Compiles in release mode and launches "Just Screenshot.app")
 
-# Build the standalone macOS App Bundle (native arch or Universal Binary)
+# Build the standalone macOS App Bundle (arm64 only)
 make build
-./scripts/build.sh --universal
 
 # Run Swift unit tests
 make test

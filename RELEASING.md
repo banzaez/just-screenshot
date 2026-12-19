@@ -17,7 +17,7 @@
 4. Workflow [release.yml](.github/workflows/release.yml) автоматически:
    - проверит, что тега `v<VERSION>` ещё нет;
    - запустит `swift test`;
-   - соберёт `Just Screenshot.app` через `./scripts/build.sh` и упакует `JustScreenshot-v<VERSION>.zip` и `JustScreenshot-v<VERSION>.dmg`;
+   - соберёт `Just Screenshot.app` строго под **Apple Silicon (`arm64`)** через `./scripts/build.sh` и упакует `JustScreenshot-v<VERSION>.zip` и `JustScreenshot-v<VERSION>.dmg`;
    - обновит и подпишет `appcast.xml` (если задан секрет `SPARKLE_PRIVATE_KEY`) и закоммитит его в `main` с `[skip ci]`;
    - создаст тег `v<VERSION>` и опубликует GitHub Release с `.dmg`, `.zip` и `appcast.xml`.
 
