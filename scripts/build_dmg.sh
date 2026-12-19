@@ -15,7 +15,7 @@ if [ -f "VERSION" ]; then
     # shellcheck disable=SC1091
     source "VERSION"
 fi
-APP_VERSION="${VERSION:-1.4.4}"
+APP_VERSION="${VERSION:-0.0.0}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
 
 SKIP_BUILD=false

@@ -5,7 +5,7 @@ import AppKit
 import webp
 
 /// Сервис создания анимированной WebP-анимации из видео
-public final class WebPExportService: @unchecked Sendable {
+public final class WebPExportService: Sendable {
     public static let shared = WebPExportService()
 
     private init() {}

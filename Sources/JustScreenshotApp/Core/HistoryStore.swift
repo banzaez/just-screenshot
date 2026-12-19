@@ -123,9 +123,19 @@ public final class HistoryStore {
     }
 
     private func loadIndex() {
-        guard let data = try? Data(contentsOf: indexURL),
-              let decoded = try? JSONDecoder().decode([HistoryEntry].self, from: data) else { return }
-        entries = decoded.filter { FileManager.default.fileExists(atPath: fileURL(for: $0).path) }
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: indexURL.path) else { return }
+        do {
+            let data = try Data(contentsOf: indexURL)
+            let decoded = try JSONDecoder().decode([HistoryEntry].self, from: data)
+            entries = decoded.filter { fm.fileExists(atPath: fileURL(for: $0).path) }
+        } catch {
+            AppLogger.history.error("Failed to load history index; backing up corrupt file: \(error.localizedDescription, privacy: .public)")
+            let backupURL = indexURL.appendingPathExtension("corrupt")
+            try? fm.removeItem(at: backupURL)
+            try? fm.moveItem(at: indexURL, to: backupURL)
+            entries = []
+        }
     }
 
     /// Перепроверяет наличие файлов на диске (пропускает записи с незавершённой фоновой записью PNG)
@@ -300,6 +310,22 @@ public final class HistoryStore {
         guard let img = NSImage(contentsOf: fileURL(for: entry)) else { return nil }
         img.size = NSSize(width: entry.width, height: entry.height)
         return img
+    }
+
+    /// Асинхронная загрузка полного изображения без блокировки MainActor на больших Retina-файлах
+    public func imageAsync(for entry: HistoryEntry) async -> NSImage? {
+        guard entry.kind == .image else { return nil }
+        if let pending = pendingImageWrites[entry.id] {
+            return pending.image
+        }
+        let url = fileURL(for: entry)
+        let targetSize = NSSize(width: entry.width, height: entry.height)
+        let cgImage = await Task.detached(priority: .userInitiated) {
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil as CGImage? }
+            return CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        }.value
+        guard !Task.isCancelled, let cgImage else { return nil }
+        return NSImage(cgImage: cgImage, size: targetSize)
     }
 
     /// Возвращает URL файла если он уже на диске, иначе nil

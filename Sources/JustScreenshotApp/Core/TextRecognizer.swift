@@ -23,15 +23,36 @@ public enum TextRecognizer {
         }.value
     }
 
-    // Паттерны без учёта регистра (email, телефон, банковские карты)
+    // Паттерны без учёта регистра (email, телефон)
     nonisolated private static let caseInsensitiveRegexes: [NSRegularExpression] = {
         let patterns = [
             "[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,64}",
-            "(?<!\\w)(?:\\+?\\d{1,3}[-\\s]?)?(?:\\(\\d{3}\\)|\\d{3})[-\\s]\\d{3}[-\\s]?\\d{2}[-\\s]?\\d{2}\\b",
-            "\\b(?:4\\d{3}(?:[- ]?\\d{4}){3}|5[1-5]\\d{2}(?:[- ]?\\d{4}){3}|6(?:011|5\\d{2})(?:[- ]?\\d{4}){3}|3[47]\\d{2}[- ]?\\d{6}[- ]?\\d{5})\\b"
+            "(?<!\\w)(?:\\+?\\d{1,3}[-\\s]?)?(?:\\(\\d{3}\\)|\\d{3})[-\\s]\\d{3}[-\\s]?\\d{2}[-\\s]?\\d{2}\\b"
         ]
         return patterns.compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
     }()
+
+    // Паттерн номеров банковских карт (дополнительно фильтруется алгоритмом Луна)
+    nonisolated private static let cardRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: "\\b(?:4\\d{3}(?:[- ]?\\d{4}){3}|5[1-5]\\d{2}(?:[- ]?\\d{4}){3}|6(?:011|5\\d{2})(?:[- ]?\\d{4}){3}|3[47]\\d{2}[- ]?\\d{6}[- ]?\\d{5})\\b",
+        options: []
+    )
+
+    /// Проверка номера банковской карты по алгоритму Луна для снижения ложных срабатываний
+    nonisolated static func passesLuhnCheck(_ candidate: String) -> Bool {
+        let digits = candidate.compactMap { $0.wholeNumberValue }
+        guard digits.count >= 13, digits.count <= 19 else { return false }
+        var sum = 0
+        for (index, digit) in digits.reversed().enumerated() {
+            if index % 2 == 1 {
+                let doubled = digit * 2
+                sum += doubled > 9 ? doubled - 9 : doubled
+            } else {
+                sum += digit
+            }
+        }
+        return sum % 10 == 0
+    }
 
     // Чувствительные к регистру префиксы API-токенов и секретов
     nonisolated private static let caseSensitiveRegexes: [NSRegularExpression] = {
@@ -102,6 +123,21 @@ public enum TextRecognizer {
                     for match in matches {
                         if let swiftRange = Range(match.range, in: string),
                            let wordBox = try? topCandidate.boundingBox(for: swiftRange) {
+                            normalizedBoxes.append(wordBox.boundingBox)
+                        } else {
+                            normalizedBoxes.append(observation.boundingBox)
+                        }
+                    }
+                }
+
+                if let cardRegex {
+                    let cardMatches = cardRegex.matches(in: string, options: [], range: fullRange)
+                    for match in cardMatches {
+                        guard let swiftRange = Range(match.range, in: string),
+                              passesLuhnCheck(String(string[swiftRange])) else {
+                            continue
+                        }
+                        if let wordBox = try? topCandidate.boundingBox(for: swiftRange) {
                             normalizedBoxes.append(wordBox.boundingBox)
                         } else {
                             normalizedBoxes.append(observation.boundingBox)
