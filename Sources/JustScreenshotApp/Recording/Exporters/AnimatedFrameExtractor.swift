@@ -81,6 +81,7 @@ enum AnimatedFrameExtractor {
                 preferredTransform: preferredTransform
             )
             blurMask = VideoAnnotationBurnIn.makeBlurMask(annotations: plan.burnIn, frameSize: displaySize)
+            let blurBounds = VideoAnnotationBurnIn.blurBounds(for: plan.burnIn, frameSize: displaySize)
 
             let orientTransform = VideoAnnotationBurnIn.orientingTransform(
                 naturalSize: naturalSize,
@@ -110,13 +111,31 @@ enum AnimatedFrameExtractor {
                     let maxSlots = max(plan.expectedFrames + 2, 1)
                     var nextSampleTime = plan.startTime
                     var heldPixelBuffer: CVPixelBuffer?
+                    var lastRenderedBuffer: CVPixelBuffer?
+                    var lastRenderedCGImage: CGImage?
+                    let hasDynamicPerFrameOverlays = options.smartZoom
+                        || options.showClicks
+                        || options.showTypingHighlight
+                        || options.showKeystrokes
 
                     func emitHeldBuffer(_ pixelBuffer: CVPixelBuffer, at sourceTime: Double) throws {
+                        if !hasDynamicPerFrameOverlays,
+                           let cachedCG = lastRenderedCGImage,
+                           lastRenderedBuffer === pixelBuffer {
+                            decodedFrames += 1
+                            do {
+                                try onFrame(cachedCG, decodedFrames)
+                            } catch {
+                                throw ConsumerFrameError(underlying: error)
+                            }
+                            return
+                        }
                         try autoreleasepool {
                             let baseCI = CIImage(cvPixelBuffer: pixelBuffer).transformed(by: orientTransform)
                             let processed = VideoAnnotationBurnIn.processCIImage(
                                 baseCI,
                                 blurMask: blurMask,
+                                blurBounds: blurBounds,
                                 sourceTime: sourceTime,
                                 compositionTime: (sourceTime - plan.startTime) / plan.rate,
                                 compositionDuration: plan.totalDuration / plan.rate,
@@ -124,6 +143,10 @@ enum AnimatedFrameExtractor {
                                 maxDimension: maxDimension
                             )
                             guard let cgImage = VideoAnnotationBurnIn.renderCGImage(processed) else { return }
+                            if !hasDynamicPerFrameOverlays {
+                                lastRenderedBuffer = pixelBuffer
+                                lastRenderedCGImage = cgImage
+                            }
                             decodedFrames += 1
                             do {
                                 try onFrame(cgImage, decodedFrames)
@@ -207,6 +230,7 @@ enum AnimatedFrameExtractor {
             }
 
             var cachedFallbackMask = blurMask
+            var cachedFallbackBounds: CGRect?
             for try await result in generator.images(for: cmTimes) {
                 try Task.checkCancellation()
                 try autoreleasepool {
@@ -217,12 +241,17 @@ enum AnimatedFrameExtractor {
                             annotations: plan.burnIn,
                             frameSize: ci.extent.size
                         )
+                        cachedFallbackBounds = VideoAnnotationBurnIn.blurBounds(
+                            for: plan.burnIn,
+                            frameSize: ci.extent.size
+                        )
                     }
                     let actualSeconds = (try? result.actualTime.seconds).flatMap { $0.isFinite ? $0 : nil }
                         ?? result.requestedTime.seconds
                     let processed = VideoAnnotationBurnIn.processCIImage(
                         ci,
                         blurMask: cachedFallbackMask,
+                        blurBounds: cachedFallbackBounds,
                         sourceTime: actualSeconds,
                         compositionTime: (actualSeconds - plan.startTime) / plan.rate,
                         compositionDuration: plan.totalDuration / plan.rate,

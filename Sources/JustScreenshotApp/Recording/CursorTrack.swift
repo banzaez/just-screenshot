@@ -154,29 +154,18 @@ public struct CursorTrack: Codable, Sendable {
         restingZoom: CGFloat,
         autoZoomOutOnIdle: Bool
     ) -> CGFloat {
-        guard autoZoomOutOnIdle, !keyframes.isEmpty else { return restingZoom }
-
-        // Бинарный поиск последнего ключевого кадра <= time
-        guard keyframes[0].timestamp <= time else { return restingZoom }
-        var low = 0
-        var high = keyframes.count - 1
-        var lastIdx = 0
-        while low <= high {
-            let mid = (low + high) / 2
-            if keyframes[mid].timestamp <= time {
-                lastIdx = mid
-                low = mid + 1
-            } else {
-                high = mid - 1
-            }
+        guard autoZoomOutOnIdle,
+              let lastIdx = Self.lastKeyframeIndex(in: keyframes, atOrBefore: time) else {
+            return restingZoom
         }
 
-        // Сканируем назад, пока все кадры лежат в радиусе < 0.02 от текущей позиции
+        // Сканируем назад, пока все кадры лежат в радиусе < 0.02 от текущей позиции (0.02² = 0.0004)
         var stationaryStartIdx = lastIdx
         while stationaryStartIdx > 0 {
             let prev = keyframes[stationaryStartIdx - 1]
-            let dist = hypot(currentPoint.x - prev.point.x, currentPoint.y - prev.point.y)
-            if dist >= 0.02 {
+            let dx = currentPoint.x - prev.point.x
+            let dy = currentPoint.y - prev.point.y
+            if dx * dx + dy * dy >= 0.0004 {
                 break
             }
             stationaryStartIdx -= 1

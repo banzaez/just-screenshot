@@ -5,7 +5,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// Сервис покадрового создания анимированного GIF из видео
-public final class GIFExportService: @unchecked Sendable {
+public final class GIFExportService: Sendable {
     public static let shared = GIFExportService()
 
     private init() {}

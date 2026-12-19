@@ -115,4 +115,22 @@ struct IsolatedHistoryStoreTests {
         #expect(FileManager.default.fileExists(atPath: videoURL.path))
         #expect(FileManager.default.fileExists(atPath: trackURL.path))
     }
+
+    @Test @MainActor func testHistoryStoreBacksUpCorruptIndex() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("HistoryCorrupt-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let indexURL = tempDir.appendingPathComponent("index.json")
+        let corruptPayload = Data("{not valid json".utf8)
+        try corruptPayload.write(to: indexURL)
+
+        let store = HistoryStore(directory: tempDir, observeTermination: false)
+        #expect(store.entries.isEmpty)
+
+        let backupURL = indexURL.appendingPathExtension("corrupt")
+        #expect(FileManager.default.fileExists(atPath: backupURL.path))
+        #expect(try Data(contentsOf: backupURL) == corruptPayload)
+        #expect(!FileManager.default.fileExists(atPath: indexURL.path))
+    }
 }

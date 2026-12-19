@@ -2,7 +2,6 @@ import Foundation
 import CoreGraphics
 import CoreImage
 import CoreImage.CIFilterBuiltins
-import CoreText
 import AVFoundation
 
 /// Плоский снимок аннотации для экспорта (без SwiftUI Color)
@@ -92,7 +91,7 @@ enum VideoExportFileHelper {
 /// Единый CoreImage-конвейер обработки видеокадров (размытие аннотаций, Smart Zoom, кадрирование, даунскейл)
 enum VideoAnnotationBurnIn {
     static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
-    private static let srgbColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    static let srgbColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
     /// Размер видеокадра с учетом orientation/preferredTransform дорожки
     nonisolated static func displaySize(naturalSize: CGSize, preferredTransform: CGAffineTransform) -> CGSize {
@@ -171,6 +170,36 @@ enum VideoAnnotationBurnIn {
             .cropped(to: maskExtent)
     }
 
+    /// Вычисляет объединяющий прямоугольник (в координатах CoreImage, bottom-left origin) для всех blur-аннотаций
+    nonisolated static func blurBounds(for annotations: [BurnInAnnotation], frameSize: CGSize) -> CGRect? {
+        let blurItems = annotations.filter { $0.kind == .blur }
+        guard !blurItems.isEmpty, frameSize.width > 0, frameSize.height > 0 else { return nil }
+
+        var unionRect = CGRect.null
+        for item in blurItems {
+            let w = max(1, item.rect.width * frameSize.width)
+            let h = max(1, item.rect.height * frameSize.height)
+            let x = item.rect.origin.x * frameSize.width
+            // Top-left -> bottom-left для CoreImage
+            let y = frameSize.height - (item.rect.origin.y * frameSize.height) - h
+            let rect = CGRect(x: x, y: y, width: w, height: h)
+            if item.rotationAngle != 0 {
+                let center = CGPoint(x: rect.midX, y: rect.midY)
+                let t = CGAffineTransform.identity
+                    .translatedBy(x: center.x, y: center.y)
+                    .rotated(by: CGFloat(-item.rotationAngle * .pi / 180.0))
+                    .translatedBy(x: -center.x, y: -center.y)
+                unionRect = unionRect.union(rect.applying(t))
+            } else {
+                unionRect = unionRect.union(rect)
+            }
+        }
+        guard !unionRect.isNull else { return nil }
+        let frameBounds = CGRect(origin: .zero, size: frameSize)
+        let clipped = unionRect.intersection(frameBounds)
+        return clipped.isEmpty ? nil : clipped
+    }
+
     /// Единый конвейер обработки кадра для MP4, GIF и WebP:
     /// 1) Размытие аннотаций в пространстве исходного ориентированного кадра
     /// 2) Smart Zoom
@@ -179,6 +208,7 @@ enum VideoAnnotationBurnIn {
     nonisolated static func processCIImage(
         _ image: CIImage,
         blurMask: CIImage?,
+        blurBounds: CGRect? = nil,
         sourceTime: Double,
         compositionTime: Double,
         compositionDuration: Double,
@@ -197,6 +227,7 @@ enum VideoAnnotationBurnIn {
             current = applyBlurAnnotations(
                 to: current,
                 maskImage: blurMask,
+                blurBounds: blurBounds,
                 frameExtent: frameExtent,
                 style: options.blurStyle,
                 intensity: options.blurIntensity
@@ -221,12 +252,25 @@ enum VideoAnnotationBurnIn {
             }
         }
 
+        // Вычисляем cameraState один раз за кадр (переиспользуется в Smart Zoom и Keystrokes HUD)
+        let cachedCameraState: (focus: CGPoint, zoom: CGFloat)?
+        if options.smartZoom, let cursorTrack = options.cursorTrack, !cursorTrack.keyframes.isEmpty {
+            cachedCameraState = cursorTrack.cameraState(
+                at: max(0, sourceTime),
+                scale: options.smartZoomScale,
+                mode: options.smartZoomMode,
+                autoZoomOutOnIdle: options.autoZoomOutOnIdle
+            )
+        } else {
+            cachedCameraState = nil
+        }
+
         // 2. Smart Zoom (координаты в CI с y=0 снизу: 1.0 - focus.y)
         if options.smartZoom {
             current = applySmartZoom(
                 to: current,
                 frameExtent: frameExtent,
-                sourceTime: sourceTime,
+                cameraState: cachedCameraState,
                 compositionTime: compositionTime,
                 compositionDuration: compositionDuration,
                 options: options
@@ -242,17 +286,10 @@ enum VideoAnnotationBurnIn {
         if options.showKeystrokes,
            let track = options.keystrokeTrack,
            let active = track.activeKeystroke(at: max(0, sourceTime), filter: options.keystrokeFilter) {
-            let cameraState: (focus: CGPoint, zoom: CGFloat)
-            if options.smartZoom, let cursorTrack = options.cursorTrack, !cursorTrack.keyframes.isEmpty {
-                cameraState = cursorTrack.cameraState(
-                    at: max(0, sourceTime),
-                    scale: options.smartZoomScale,
-                    mode: options.smartZoomMode,
-                    autoZoomOutOnIdle: options.autoZoomOutOnIdle
-                )
-            } else {
-                cameraState = (CGPoint(x: 0.5, y: 0.5), options.smartZoom ? CGFloat(options.smartZoomScale.rawValue) : 1.0)
-            }
+            let cameraState = cachedCameraState ?? (
+                CGPoint(x: 0.5, y: 0.5),
+                options.smartZoom ? CGFloat(options.smartZoomScale.rawValue) : 1.0
+            )
             let resolvedPos = options.keystrokePosition.resolved(
                 cameraFocus: cameraState.focus,
                 cameraZoom: cameraState.zoom
@@ -302,50 +339,64 @@ enum VideoAnnotationBurnIn {
     nonisolated private static func applyBlurAnnotations(
         to image: CIImage,
         maskImage: CIImage,
+        blurBounds: CGRect?,
         frameExtent: CGRect,
         style: VideoBlurStyle,
         intensity: VideoBlurIntensity
     ) -> CIImage {
         let baseSigma = max(14.0, min(32.0, max(frameExtent.width, frameExtent.height) * 0.017))
         let sigma = baseSigma * CGFloat(intensity.rawValue)
+        let baseBlock = max(8.0, min(42.0, max(frameExtent.width, frameExtent.height) * 0.015))
+        let blockSize = baseBlock * CGFloat(intensity.rawValue)
+
+        // Ограничиваем область размытия bounding box аннотаций (+ запас под ядро фильтра),
+        // чтобы не прогонять GaussianBlur / Pixellate по всему 4K/5K-кадру.
+        let effectPadding = style == .pixelate ? ceil(blockSize * 2.0) : ceil(sigma * 3.0)
+        let workRegion: CGRect
+        if let blurBounds {
+            let expanded = blurBounds.insetBy(dx: -effectPadding, dy: -effectPadding).intersection(frameExtent).integral
+            workRegion = expanded.isEmpty ? frameExtent : expanded
+        } else {
+            workRegion = frameExtent
+        }
+        let regionImage = workRegion == frameExtent ? image : image.cropped(to: workRegion)
 
         let stylized: CIImage
         switch style {
         case .frostedGlass:
-            let blurred = image
+            let blurred = regionImage
                 .clampedToExtent()
                 .applyingGaussianBlur(sigma: sigma)
-                .cropped(to: frameExtent)
+                .cropped(to: workRegion)
             let colorControls = CIFilter.colorControls()
             colorControls.inputImage = blurred
             colorControls.saturation = 0.85
             colorControls.brightness = 0.03
-            stylized = colorControls.outputImage?.cropped(to: frameExtent) ?? blurred
+            stylized = colorControls.outputImage?.cropped(to: workRegion) ?? blurred
 
         case .darkGlass:
-            let blurred = image
+            let blurred = regionImage
                 .clampedToExtent()
                 .applyingGaussianBlur(sigma: sigma)
-                .cropped(to: frameExtent)
+                .cropped(to: workRegion)
             let colorControls = CIFilter.colorControls()
             colorControls.inputImage = blurred
             colorControls.saturation = 0.75
             colorControls.brightness = -0.08
-            stylized = colorControls.outputImage?.cropped(to: frameExtent) ?? blurred
+            stylized = colorControls.outputImage?.cropped(to: workRegion) ?? blurred
 
         case .gaussian:
-            stylized = image
+            stylized = regionImage
                 .clampedToExtent()
                 .applyingGaussianBlur(sigma: sigma)
-                .cropped(to: frameExtent)
+                .cropped(to: workRegion)
 
         case .pixelate:
-            let baseBlock = max(8.0, min(42.0, max(frameExtent.width, frameExtent.height) * 0.015))
             let pixellate = CIFilter.pixellate()
-            pixellate.inputImage = image.clampedToExtent()
-            pixellate.scale = Float(baseBlock * CGFloat(intensity.rawValue))
+            pixellate.inputImage = regionImage.clampedToExtent()
+            pixellate.scale = Float(blockSize)
             pixellate.center = CGPoint(x: frameExtent.midX, y: frameExtent.midY)
-            stylized = pixellate.outputImage?.cropped(to: frameExtent) ?? image
+            stylized = pixellate.outputImage?.cropped(to: workRegion) ?? regionImage
         }
 
         let blend = CIFilter.blendWithMask()
@@ -358,7 +409,7 @@ enum VideoAnnotationBurnIn {
     nonisolated private static func applySmartZoom(
         to image: CIImage,
         frameExtent: CGRect,
-        sourceTime: Double,
+        cameraState: (focus: CGPoint, zoom: CGFloat)?,
         compositionTime: Double,
         compositionDuration: Double,
         options: VideoExportOptions
@@ -366,13 +417,7 @@ enum VideoAnnotationBurnIn {
         let focus: CGPoint
         let zoom: CGFloat
 
-        if let track = options.cursorTrack, !track.keyframes.isEmpty {
-            let state = track.cameraState(
-                at: max(0, sourceTime),
-                scale: options.smartZoomScale,
-                mode: options.smartZoomMode,
-                autoZoomOutOnIdle: options.autoZoomOutOnIdle
-            )
+        if let state = cameraState {
             focus = state.focus
             zoom = state.zoom
         } else {
@@ -443,231 +488,4 @@ enum VideoAnnotationBurnIn {
             .cropped(to: CGRect(origin: .zero, size: CGSize(width: cropW, height: cropH)))
     }
 
-    nonisolated private static func applyKeystrokeOverlay(
-        to image: CIImage,
-        text: String,
-        alpha: CGFloat,
-        position: KeystrokePosition,
-        size: KeystrokeSize
-    ) -> CIImage {
-        let extent = image.extent
-        let width = extent.width
-        let height = extent.height
-        guard width > 24, height > 24 else { return image }
-
-        let clampedAlpha = min(1.0, max(0.0, alpha))
-        guard clampedAlpha > 0.001 else { return image }
-
-        let uiScale = max(0.75, min(2.5, height / 720.0)) * CGFloat(size.rawValue)
-        let fontSize = 18.0 * uiScale
-        let font = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, fontSize, nil)
-        let textColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: clampedAlpha)
-        let attrs: [CFString: Any] = [
-            kCTFontAttributeName: font,
-            kCTForegroundColorAttributeName: textColor
-        ]
-        guard let attrString = CFAttributedStringCreate(nil, text as CFString, attrs as CFDictionary) else {
-            return image
-        }
-        let line = CTLineCreateWithAttributedString(attrString)
-        var ascent: CGFloat = 0
-        var descent: CGFloat = 0
-        let textWidth = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
-        let textHeight = ascent + descent
-
-        let hPad = 20.0 * uiScale
-        let vPad = 12.0 * uiScale
-        let edgeMargin = max(12.0, 24.0 * max(0.75, min(2.5, height / 720.0)))
-        let badgeWidth = min(max(24.0, width - 16.0), textWidth + hPad * 2)
-        let badgeHeight = min(max(20.0, height - 16.0), textHeight + vPad * 2)
-
-        let badgeX: CGFloat
-        let badgeY: CGFloat
-        switch position {
-        case .bottomCenter:
-            badgeX = max(8.0, (width - badgeWidth) / 2.0)
-            badgeY = min(height - badgeHeight - 8.0, edgeMargin + 12.0)
-        case .bottomLeft:
-            badgeX = min(max(8.0, edgeMargin), max(8.0, width - badgeWidth - 8.0))
-            badgeY = min(height - badgeHeight - 8.0, edgeMargin + 12.0)
-        case .bottomRight:
-            badgeX = max(8.0, width - badgeWidth - edgeMargin)
-            badgeY = min(height - badgeHeight - 8.0, edgeMargin + 12.0)
-        case .topCenter:
-            badgeX = max(8.0, (width - badgeWidth) / 2.0)
-            badgeY = max(8.0, height - badgeHeight - edgeMargin - 12.0)
-        }
-
-        // Выделяем CGContext только под сам бейдж + тень вместо полного кадра
-        let shadowPad = ceil(18.0 * uiScale)
-        let overlayW = max(1, Int((badgeWidth + shadowPad * 2).rounded(.up)))
-        let overlayH = max(1, Int((badgeHeight + shadowPad * 2).rounded(.up)))
-        guard let ctx = CGContext(
-            data: nil,
-            width: overlayW,
-            height: overlayH,
-            bitsPerComponent: 8,
-            bytesPerRow: overlayW * 4,
-            space: srgbColorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return image
-        }
-
-        let localBadgeRect = CGRect(x: shadowPad, y: shadowPad, width: badgeWidth, height: badgeHeight)
-        let cornerRadius = min(10.0 * uiScale, min(badgeWidth, badgeHeight) / 2.0)
-        let path = CGPath(roundedRect: localBadgeRect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
-
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -3 * uiScale), blur: 12 * uiScale, color: CGColor(gray: 0, alpha: 0.65 * clampedAlpha))
-        ctx.setFillColor(CGColor(srgbRed: 0.07, green: 0.07, blue: 0.09, alpha: 0.94 * clampedAlpha))
-        ctx.addPath(path)
-        ctx.fillPath()
-
-        ctx.setStrokeColor(CGColor(gray: 1.0, alpha: 0.35 * clampedAlpha))
-        ctx.setLineWidth(1.5 * uiScale)
-        ctx.addPath(path)
-        ctx.strokePath()
-        ctx.restoreGState()
-
-        let textX = localBadgeRect.origin.x + max(4.0, (badgeWidth - textWidth) / 2.0)
-        let textY = localBadgeRect.origin.y + (badgeHeight - textHeight) / 2.0 + descent
-        ctx.textPosition = CGPoint(x: textX, y: textY)
-        CTLineDraw(line, ctx)
-
-        guard let cgOverlay = ctx.makeImage() else { return image }
-        let overlayCI = CIImage(cgImage: cgOverlay)
-            .transformed(by: CGAffineTransform(translationX: badgeX - shadowPad, y: badgeY - shadowPad))
-        return overlayCI.composited(over: image).cropped(to: extent)
-    }
-
-    nonisolated private static func applyClickRipples(
-        to image: CIImage,
-        ripples: [ActiveClickRipple]
-    ) -> CIImage {
-        let extent = image.extent
-        let width = extent.width
-        let height = extent.height
-        guard width > 16, height > 16 else { return image }
-
-        let uiScale = max(0.75, min(2.5, height / 720.0))
-        let strokeWidth = 2.2 * uiScale
-        var unionRect = CGRect.null
-        var drawItems: [(rect: CGRect, alpha: CGFloat, isRightClick: Bool)] = []
-        drawItems.reserveCapacity(ripples.count)
-
-        for ripple in ripples {
-            let alpha = max(0.0, 1.0 - ripple.progress)
-            guard alpha > 0.001 else { continue }
-            let radius = (8.0 + ripple.progress * 24.0) * uiScale
-            let cx = min(1.0, max(0.0, ripple.point.x)) * width
-            // В CoreGraphics y=0 снизу, а CursorTrack хранит y=0 сверху
-            let cy = (1.0 - min(1.0, max(0.0, ripple.point.y))) * height
-            let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2)
-            let padded = rect.insetBy(dx: -strokeWidth, dy: -strokeWidth)
-            unionRect = unionRect.union(padded)
-            drawItems.append((rect, alpha, ripple.isRightClick))
-        }
-
-        guard !drawItems.isEmpty, !unionRect.isNull else { return image }
-        let clippedBox = unionRect.intersection(extent).integral
-        let boxW = Int(clippedBox.width)
-        let boxH = Int(clippedBox.height)
-        guard boxW > 0, boxH > 0 else { return image }
-
-        guard let ctx = CGContext(
-            data: nil,
-            width: boxW,
-            height: boxH,
-            bitsPerComponent: 8,
-            bytesPerRow: boxW * 4,
-            space: srgbColorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return image
-        }
-
-        ctx.translateBy(x: -clippedBox.origin.x, y: -clippedBox.origin.y)
-        for item in drawItems {
-            if item.isRightClick {
-                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.6, blue: 0.2, alpha: 0.26 * item.alpha))
-                ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.65, blue: 0.25, alpha: 0.85 * item.alpha))
-            } else {
-                ctx.setFillColor(CGColor(srgbRed: 0.2, green: 0.6, blue: 1.0, alpha: 0.24 * item.alpha))
-                ctx.setStrokeColor(CGColor(srgbRed: 0.35, green: 0.72, blue: 1.0, alpha: 0.85 * item.alpha))
-            }
-            ctx.setLineWidth(strokeWidth)
-            ctx.fillEllipse(in: item.rect)
-            ctx.strokeEllipse(in: item.rect)
-        }
-
-        guard let cgOverlay = ctx.makeImage() else { return image }
-        let overlayCI = CIImage(cgImage: cgOverlay)
-            .transformed(by: CGAffineTransform(translationX: clippedBox.origin.x, y: clippedBox.origin.y))
-        return overlayCI.composited(over: image).cropped(to: extent)
-    }
-
-    nonisolated private static func applyTypingEffects(
-        to image: CIImage,
-        effects: [ActiveTypingEffect]
-    ) -> CIImage {
-        let extent = image.extent
-        let width = extent.width
-        let height = extent.height
-        guard width > 16, height > 16 else { return image }
-
-        let uiScale = max(0.75, min(2.5, height / 720.0))
-        let strokeWidth = 2.0 * uiScale
-        let glowPad = 6.0 * uiScale
-        var unionRect = CGRect.null
-        var drawItems: [(rect: CGRect, alpha: CGFloat)] = []
-        drawItems.reserveCapacity(effects.count)
-
-        for effect in effects {
-            let alpha = max(0.0, 1.0 - effect.progress)
-            guard alpha > 0.001 else { continue }
-            let radius = (6.0 + effect.progress * 18.0) * uiScale
-            let cx = min(1.0, max(0.0, effect.point.x)) * width
-            let cy = (1.0 - min(1.0, max(0.0, effect.point.y))) * height
-            let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2)
-            let padded = rect.insetBy(dx: -(strokeWidth + glowPad), dy: -(strokeWidth + glowPad))
-            unionRect = unionRect.union(padded)
-            drawItems.append((rect, alpha))
-        }
-
-        guard !drawItems.isEmpty, !unionRect.isNull else { return image }
-        let clippedBox = unionRect.intersection(extent).integral
-        let boxW = Int(clippedBox.width)
-        let boxH = Int(clippedBox.height)
-        guard boxW > 0, boxH > 0 else { return image }
-
-        guard let ctx = CGContext(
-            data: nil,
-            width: boxW,
-            height: boxH,
-            bitsPerComponent: 8,
-            bytesPerRow: boxW * 4,
-            space: srgbColorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return image
-        }
-
-        ctx.translateBy(x: -clippedBox.origin.x, y: -clippedBox.origin.y)
-        for item in drawItems {
-            ctx.saveGState()
-            ctx.setShadow(offset: .zero, blur: glowPad, color: CGColor(srgbRed: 1.0, green: 0.15, blue: 0.15, alpha: 0.55 * item.alpha))
-            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.2, blue: 0.2, alpha: 0.26 * item.alpha))
-            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.22, blue: 0.22, alpha: 0.9 * item.alpha))
-            ctx.setLineWidth(strokeWidth)
-            ctx.fillEllipse(in: item.rect)
-            ctx.strokeEllipse(in: item.rect)
-            ctx.restoreGState()
-        }
-
-        guard let cgOverlay = ctx.makeImage() else { return image }
-        let overlayCI = CIImage(cgImage: cgOverlay)
-            .transformed(by: CGAffineTransform(translationX: clippedBox.origin.x, y: clippedBox.origin.y))
-        return overlayCI.composited(over: image).cropped(to: extent)
-    }
 }

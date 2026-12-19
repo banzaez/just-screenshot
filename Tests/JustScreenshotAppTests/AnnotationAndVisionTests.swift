@@ -241,4 +241,11 @@ struct AnnotationEditorAndVisionTests {
         #expect(window.delegate == nil)
         #expect(!window.isVisible)
     }
+
+    @Test func testCardLuhnValidation() {
+        #expect(TextRecognizer.passesLuhnCheck("4532-0151-1283-0366"))
+        #expect(TextRecognizer.passesLuhnCheck("4111 1111 1111 1111"))
+        #expect(!TextRecognizer.passesLuhnCheck("4111 1111 1111 1112"))
+        #expect(!TextRecognizer.passesLuhnCheck("123456"))
+    }
 }

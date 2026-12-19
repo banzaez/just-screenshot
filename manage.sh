@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
 # Определение корня проекта
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,7 +20,7 @@ get_version_info() {
     if [ -f "VERSION" ]; then
         source "VERSION"
     fi
-    CURRENT_VERSION="${VERSION:-1.1.1}"
+    CURRENT_VERSION="${VERSION:-0.0.0}"
     CURRENT_BUILD="${BUILD:-1}"
     CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
     DIRTY_FILES=$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')

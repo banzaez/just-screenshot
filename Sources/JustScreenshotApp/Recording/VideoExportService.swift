@@ -4,7 +4,7 @@ import CoreGraphics
 import CoreImage
 
 /// Сервис экспорта видео: обрезка, скорость, кадрирование, Smart Zoom, burn-in размытия, MP4/GIF/WebP
-public final class VideoExportService: @unchecked Sendable {
+public final class VideoExportService: Sendable {
     public static let shared = VideoExportService()
 
     public typealias ExportOptions = VideoExportOptions
@@ -64,13 +64,18 @@ public final class VideoExportService: @unchecked Sendable {
                     start: CMTime(seconds: startTime, preferredTimescale: 600),
                     duration: CMTime(seconds: validAudioDuration, preferredTimescale: 600)
                 )
-                try? compAudioTrack.insertTimeRange(audioTrimRange, of: audioTrack, at: .zero)
-                if rate != 1.0 {
-                    let scaledAudioDuration = CMTime(seconds: validAudioDuration / rate, preferredTimescale: 600)
-                    compAudioTrack.scaleTimeRange(
-                        CMTimeRange(start: .zero, duration: audioTrimRange.duration),
-                        toDuration: scaledAudioDuration
-                    )
+                do {
+                    try compAudioTrack.insertTimeRange(audioTrimRange, of: audioTrack, at: .zero)
+                    if rate != 1.0 {
+                        let scaledAudioDuration = CMTime(seconds: validAudioDuration / rate, preferredTimescale: 600)
+                        compAudioTrack.scaleTimeRange(
+                            CMTimeRange(start: .zero, duration: audioTrimRange.duration),
+                            toDuration: scaledAudioDuration
+                        )
+                    }
+                } catch {
+                    AppLogger.export.error("Failed to insert audio track during video export: \(error.localizedDescription, privacy: .public)")
+                    composition.removeTrack(compAudioTrack)
                 }
             }
         }
@@ -119,12 +124,14 @@ public final class VideoExportService: @unchecked Sendable {
             let targetRenderSize = CGSize(width: renderWidth, height: renderHeight)
             let compositionDuration = composition.duration.seconds
             let blurMask = VideoAnnotationBurnIn.makeBlurMask(annotations: burnIn, frameSize: displaySize)
+            let blurBounds = VideoAnnotationBurnIn.blurBounds(for: burnIn, frameSize: displaySize)
 
             let vComp = AVMutableVideoComposition(asset: composition) { request in
                 let sourceTime = startTime + request.compositionTime.seconds * rate
                 let outputImage = VideoAnnotationBurnIn.processCIImage(
                     request.sourceImage,
                     blurMask: blurMask,
+                    blurBounds: blurBounds,
                     sourceTime: sourceTime,
                     compositionTime: request.compositionTime.seconds,
                     compositionDuration: compositionDuration,
