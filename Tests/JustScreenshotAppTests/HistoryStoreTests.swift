@@ -133,4 +133,45 @@ struct IsolatedHistoryStoreTests {
         #expect(try Data(contentsOf: backupURL) == corruptPayload)
         #expect(!FileManager.default.fileExists(atPath: indexURL.path))
     }
+
+    @Test @MainActor func testHistoryStoreScheduleDeleteAndUndo() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("HistoryUndo-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = HistoryStore(directory: tempDir, observeTermination: false)
+        let first = try #require(store.add(makeSolidNSImage(size: NSSize(width: 20, height: 20), color: .red)))
+        let second = try #require(store.add(makeSolidNSImage(size: NSSize(width: 30, height: 30), color: .blue)))
+        #expect(store.entries.count == 2)
+        #expect(store.contains(id: first.id))
+
+        store.scheduleDelete(first, undoWindowSeconds: 10.0)
+        #expect(store.entries.count == 1)
+        #expect(!store.contains(id: first.id))
+        #expect(store.entries.first?.id == second.id)
+
+        store.undoDelete(id: first.id)
+        #expect(store.entries.count == 2)
+        #expect(store.contains(id: first.id))
+        #expect(store.entries[1].id == first.id)
+    }
+
+    @Test @MainActor func testHistoryStoreUpdateImageReplacesWithoutDuplicate() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("HistoryUpdate-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = HistoryStore(directory: tempDir, observeTermination: false)
+        let id = UUID()
+        _ = try #require(store.add(makeSolidNSImage(size: NSSize(width: 40, height: 30), color: .red), id: id))
+        #expect(store.entries.count == 1)
+        #expect(store.entries[0].width == 40)
+
+        let updated = try #require(store.updateImage(makeSolidNSImage(size: NSSize(width: 80, height: 60), color: .green), for: id))
+        await store.waitForPendingWrite(id: id)
+        #expect(store.entries.count == 1)
+        #expect(updated.id == id)
+        #expect(store.entries[0].width == 80)
+        #expect(store.entries[0].height == 60)
+    }
 }

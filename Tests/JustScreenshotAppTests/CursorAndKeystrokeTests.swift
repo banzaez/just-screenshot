@@ -301,4 +301,45 @@ struct KeystrokeFormatterTests {
         let releaseShift = try #require(makeKeyEvent(type: .flagsChanged, keyCode: kVK_Shift, modifiers: [.command]))
         #expect(KeystrokeFormatter.format(event: releaseShift) == nil)
     }
+
+    @Test @MainActor func testVideoEditorModelUndoRedoAndTrimHelpers() {
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("TestUndo-\(UUID().uuidString).mp4")
+        let model = VideoEditorModel(videoURL: tempURL, cursorTrack: CursorTrack(), keystrokeTrack: KeystrokeTrack())
+        defer { model.cleanup() }
+
+        model.duration = 10.0
+        model.trimStart = 0.0
+        model.trimEnd = 10.0
+        model.currentTime = 2.5
+
+        #expect(!model.canUndo)
+        #expect(!model.canRedo)
+
+        model.setTrimInAtPlayhead()
+        #expect(model.trimStart == 2.5)
+        #expect(model.hasUserEditedTrim)
+        #expect(model.canUndo)
+
+        model.currentTime = 7.5
+        model.setTrimOutAtPlayhead()
+        #expect(model.trimEnd == 7.5)
+
+        model.addAnnotation(type: .blur)
+        #expect(model.annotations.count == 1)
+
+        model.undo()
+        #expect(model.annotations.isEmpty)
+        #expect(model.canRedo)
+
+        model.undo()
+        #expect(model.trimEnd == 10.0)
+
+        model.redo()
+        #expect(model.trimEnd == 7.5)
+
+        model.resetTrim()
+        #expect(model.trimStart == 0.0)
+        #expect(model.trimEnd == 10.0)
+        #expect(!model.hasUserEditedTrim)
+    }
 }

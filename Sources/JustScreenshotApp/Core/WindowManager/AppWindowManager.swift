@@ -35,6 +35,7 @@ final class WindowRegistry {
     var pins: [UUID: PinRecord] = [:]
     var historyWindow: ManagedWindow?
     var settingsWindow: ManagedWindow?
+    var onboardingWindow: ManagedWindow?
     var cascadePoint = NSPoint.zero
 }
 
@@ -206,6 +207,10 @@ public final class AppWindowManager {
     var settingsWindow: ManagedWindow? {
         get { windowRegistry.settingsWindow }
         set { windowRegistry.settingsWindow = newValue }
+    }
+    var onboardingWindow: ManagedWindow? {
+        get { windowRegistry.onboardingWindow }
+        set { windowRegistry.onboardingWindow = newValue }
     }
     var cascadePoint: NSPoint {
         get { windowRegistry.cascadePoint }

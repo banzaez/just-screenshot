@@ -165,4 +165,61 @@ struct CaptureAndGeometryTests {
         #expect(EditorPalette.colorsMatch(.red, .red))
         #expect(!EditorPalette.colorsMatch(srgbRed, .blue))
     }
+
+    @Test @MainActor func testAppSettingsClearedPrimaryShortcutPersists() {
+        let suiteName = "com.justscreenshot.test.cleared.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.shortcutArea != nil)
+
+        settings.shortcutArea = nil
+        let reloaded = AppSettings(defaults: defaults)
+        #expect(reloaded.shortcutArea == nil)
+
+        reloaded.resetHotkeysToDefaults()
+        #expect(reloaded.shortcutArea == AppSettings.DefaultShortcuts.area)
+    }
+
+    @Test @MainActor func testAppSettingsSystemScreenshotConflictDetection() {
+        let suiteName = "com.justscreenshot.test.sysconflict.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+
+        let settings = AppSettings(defaults: defaults)
+        #expect(AppSettings.isSystemScreenshotShortcut(AppSettings.DefaultShortcuts.area))
+        #expect(AppSettings.isSystemScreenshotShortcut(AppSettings.DefaultShortcuts.window))
+        #expect(AppSettings.isSystemScreenshotShortcut(AppSettings.DefaultShortcuts.recording))
+        #expect(!AppSettings.isSystemScreenshotShortcut(AppSettings.DefaultShortcuts.ocr))
+        #expect(settings.hasSystemScreenshotConflict)
+
+        settings.shortcutArea = nil
+        settings.shortcutWindow = nil
+        settings.shortcutRecording = nil
+        #expect(!settings.hasSystemScreenshotConflict)
+    }
+
+    @Test @MainActor func testAppSettingsHUDFormatAndOnboardingPersistence() {
+        let suiteName = "com.justscreenshot.test.hudfmt.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.showQuickAccessHUD == true)
+        #expect(settings.hudLifetimeSeconds == 9)
+        #expect(settings.defaultExportFormat == .png)
+        #expect(settings.hasCompletedOnboarding == false)
+
+        settings.showQuickAccessHUD = false
+        settings.hudLifetimeSeconds = 0
+        settings.defaultExportFormat = .webp
+        settings.hasCompletedOnboarding = true
+
+        let reloaded = AppSettings(defaults: defaults)
+        #expect(reloaded.showQuickAccessHUD == false)
+        #expect(reloaded.hudLifetimeSeconds == 0)
+        #expect(reloaded.defaultExportFormat == .webp)
+        #expect(reloaded.hasCompletedOnboarding == true)
+    }
 }
