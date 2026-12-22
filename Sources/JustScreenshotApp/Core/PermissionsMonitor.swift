@@ -14,27 +14,50 @@ public final class PermissionsMonitor {
     public private(set) var accessibilityGranted: Bool
     public private(set) var microphoneGranted: Bool
 
-    public var allGranted: Bool {
-        if #available(macOS 15.0, *) {
-            return screenRecordingGranted && accessibilityGranted && microphoneGranted
-        }
-        return screenRecordingGranted && accessibilityGranted
+    public struct StatusSummary: Equatable, Sendable {
+        public let grantedCount: Int
+        public let totalCount: Int
+        public let allGranted: Bool
     }
 
-    public var grantedCount: Int {
-        var count = (screenRecordingGranted ? 1 : 0) + (accessibilityGranted ? 1 : 0)
-        if #available(macOS 15.0, *), microphoneGranted {
-            count += 1
-        }
-        return count
+    nonisolated public static func statusSummary(
+        screenRecording: Bool,
+        accessibility: Bool,
+        microphone: Bool,
+        includesMicrophone: Bool
+    ) -> StatusSummary {
+        let grantedCount = (screenRecording ? 1 : 0)
+            + (accessibility ? 1 : 0)
+            + ((includesMicrophone && microphone) ? 1 : 0)
+        let totalCount = includesMicrophone ? 3 : 2
+        return StatusSummary(
+            grantedCount: grantedCount,
+            totalCount: totalCount,
+            allGranted: grantedCount == totalCount
+        )
     }
 
-    public var totalCount: Int {
+    private var includesMicrophoneInSummary: Bool {
         if #available(macOS 15.0, *) {
-            return 3
+            return true
         }
-        return 2
+        return false
     }
+
+    public var statusSummary: StatusSummary {
+        Self.statusSummary(
+            screenRecording: screenRecordingGranted,
+            accessibility: accessibilityGranted,
+            microphone: microphoneGranted,
+            includesMicrophone: includesMicrophoneInSummary
+        )
+    }
+
+    public var allGranted: Bool { statusSummary.allGranted }
+
+    public var grantedCount: Int { statusSummary.grantedCount }
+
+    public var totalCount: Int { statusSummary.totalCount }
 
     @ObservationIgnored
     nonisolated(unsafe) private var activationObserver: NSObjectProtocol?

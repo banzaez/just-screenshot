@@ -121,7 +121,7 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          brew install create-dmg || true
+          brew install create-dmg
           DMG_NAME="JustScreenshot-$TAG.dmg"
           ./scripts/build_dmg.sh --skip-build --version "$VERSION" --output "$DMG_NAME"
           echo "DMG_NAME=$DMG_NAME" >> "$GITHUB_ENV"
@@ -156,8 +156,8 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           if [ -z "${SPARKLE_PRIVATE_KEY:-}" ]; then
-            echo "SPARKLE_PRIVATE_KEY secret not set, skipping appcast.xml update."
-            exit 0
+            echo "SPARKLE_PRIVATE_KEY secret not set; cannot publish unsigned appcast.xml." >&2
+            exit 1
           fi
 
           GENERATE_APPCAST=".build/artifacts/sparkle/Sparkle/bin/generate_appcast"
@@ -190,6 +190,7 @@ jobs:
           git add appcast.xml
           if ! git diff --cached --quiet; then
             git commit -m "chore(release): update appcast.xml for $TAG [skip ci]"
+            git pull --rebase origin main
             git push origin HEAD:main
           fi
 
