@@ -8,6 +8,7 @@ public struct VideoExportOptions: Sendable {
     public var playbackRate: Float // 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 8.0
     public var cropRect: CGRect?  // нормализованные координаты [0...1]
     public var gifFPS: Int
+    public var outputFPS: Int?
     public var annotations: [VideoAnnotationItem]
     public var blurStyle: VideoBlurStyle
     public var blurIntensity: VideoBlurIntensity
@@ -30,6 +31,7 @@ public struct VideoExportOptions: Sendable {
         playbackRate: Float = 1.0,
         cropRect: CGRect? = nil,
         gifFPS: Int = 15,
+        outputFPS: Int? = nil,
         annotations: [VideoAnnotationItem] = [],
         blurStyle: VideoBlurStyle = .frostedGlass,
         blurIntensity: VideoBlurIntensity = .medium,
@@ -51,6 +53,7 @@ public struct VideoExportOptions: Sendable {
         self.playbackRate = playbackRate
         self.cropRect = cropRect
         self.gifFPS = gifFPS
+        self.outputFPS = outputFPS
         self.annotations = annotations
         self.blurStyle = blurStyle
         self.blurIntensity = blurIntensity

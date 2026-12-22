@@ -68,4 +68,22 @@ struct PermissionsAndUpdaterTests {
         #expect(UpdaterManager.isErrorStatus(.error("Network error")))
         #expect(UpdaterManager.statusMessage(for: .error("Network error")) == "Network error")
     }
+
+    @Test @MainActor func testRecordingFrameRatePersistenceAndNormalization() {
+        let suiteName = "com.justscreenshot.tests.fps.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.recordingFrameRate == 60)
+
+        settings.recordingFrameRate = 30
+        #expect(settings.recordingFrameRate == 30)
+
+        let reloaded = AppSettings(defaults: defaults)
+        #expect(reloaded.recordingFrameRate == 30)
+
+        reloaded.recordingFrameRate = 999
+        #expect(reloaded.recordingFrameRate == 60)
+    }
 }

@@ -367,7 +367,8 @@ extension AppWindowManager {
                 rect: quartzRect,
                 destinationURL: outputURL,
                 capturesAudio: wantsSystemAudio,
-                captureMicrophone: wantsMicrophone
+                captureMicrophone: wantsMicrophone,
+                frameRate: AppSettings.shared.recordingFrameRate
             )
             guard recordingPhase == .starting else {
                 await ScreenRecorderService.shared.cancelRecording()

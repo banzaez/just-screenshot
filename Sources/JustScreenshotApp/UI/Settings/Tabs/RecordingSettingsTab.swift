@@ -6,6 +6,7 @@ struct RecordingSettingsTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            // Группа: Видео (FPS и панель управления)
             GlassCard {
                 VStack(alignment: .leading, spacing: 16) {
                     GlassSectionHeader(
@@ -14,21 +15,43 @@ struct RecordingSettingsTab: View {
                         iconColor: .red
                     )
 
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L("settings.recording.fps"))
+                                .font(.system(size: 12, weight: .medium))
+                            Text(L("settings.recording.fps_desc"))
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Picker("", selection: $settings.recordingFrameRate) {
+                            ForEach(AppSettings.supportedRecordingFrameRates, id: \.self) { fps in
+                                Text("\(fps)").tag(fps)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(width: 250)
+                    }
+
+                    GlassDivider()
+
                     GlassToggleRow(
                         title: L("settings.recording.show_bar"),
                         subtitle: L("settings.recording.show_bar_desc"),
                         isOn: $settings.showFloatingBarDuringRecording
                     )
+                }
+            }
 
-                    GlassDivider()
-
-                    GlassToggleRow(
-                        title: L("settings.recording.record_keystrokes"),
-                        subtitle: L("settings.recording.record_keystrokes_desc"),
-                        isOn: $settings.recordKeystrokes
+            // Группа: Звук и ввод (клавиши, системный звук, микрофон)
+            GlassCard {
+                VStack(alignment: .leading, spacing: 16) {
+                    GlassSectionHeader(
+                        title: L("settings.recording.audio_input_header"),
+                        systemImage: "waveform",
+                        iconColor: .blue
                     )
-
-                    GlassDivider()
 
                     GlassToggleRow(
                         title: L("settings.recording.system_audio"),
@@ -45,6 +68,14 @@ struct RecordingSettingsTab: View {
                             isOn: $settings.recordMicrophone
                         )
                     }
+
+                    GlassDivider()
+
+                    GlassToggleRow(
+                        title: L("settings.recording.record_keystrokes"),
+                        subtitle: L("settings.recording.record_keystrokes_desc"),
+                        isOn: $settings.recordKeystrokes
+                    )
 
                     if !permissions.accessibilityGranted {
                         GlassDivider()
@@ -82,6 +113,7 @@ struct RecordingSettingsTab: View {
                 }
             }
 
+            // Сводка формата
             GlassCard {
                 VStack(alignment: .leading, spacing: 14) {
                     GlassSectionHeader(
@@ -94,8 +126,8 @@ struct RecordingSettingsTab: View {
                         formatRow(
                             title: L("settings.recording.codec_label"),
                             value: (settings.recordSystemAudio || settings.recordMicrophone)
-                                ? L("settings.recording.codec_with_audio")
-                                : "Apple H.264 (MP4)"
+                                ? "\(L("settings.recording.codec_with_audio")) · \(settings.recordingFrameRate) fps"
+                                : "Apple H.264 (MP4) · \(settings.recordingFrameRate) fps"
                         )
                         GlassDivider()
                         formatRow(title: L("settings.recording.cursor_label"), value: L("settings.recording.cursor_enabled"))
