@@ -18,12 +18,12 @@ public final class UpdaterManager: NSObject, SPUUpdaterDelegate {
     public var isChecking: Bool = false
     public var status: UpdateStatus? = nil
 
-    public var isLastStatusError: Bool {
+    public nonisolated static func isErrorStatus(_ status: UpdateStatus?) -> Bool {
         if case .error = status { return true }
         return false
     }
 
-    public var lastStatus: String? {
+    public static func statusMessage(for status: UpdateStatus?) -> String? {
         switch status {
         case .none:
             return nil
@@ -32,6 +32,14 @@ public final class UpdaterManager: NSObject, SPUUpdaterDelegate {
         case .error(let message):
             return message
         }
+    }
+
+    public var isLastStatusError: Bool {
+        Self.isErrorStatus(status)
+    }
+
+    public var lastStatus: String? {
+        Self.statusMessage(for: status)
     }
 
     @ObservationIgnored public private(set) lazy var updaterController: SPUStandardUpdaterController = {
