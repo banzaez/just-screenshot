@@ -48,9 +48,12 @@ public final class VideoExportService: Sendable {
 
         try compVideoTrack.insertTimeRange(trimTimeRange, of: videoTrack, at: .zero)
 
-        // Сохраняем и масштабируем все аудиодорожки (системный звук + микрофон), если они присутствуют
+        // Сохраняем и масштабируем аудиодорожки (системный звук + микрофон).
+        // AVFoundation time-pitch при экстремальном ускорении (> 2x) или сильном замедлении (< 0.5x)
+        // может зависать в AVAssetExportSession, поэтому для таймлапс-скоростей экспортируем только видео.
         let rate = Double(options.playbackRate > 0 ? options.playbackRate : 1.0)
-        let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+        let shouldIncludeAudio = rate >= 0.5 && rate <= 2.0
+        let audioTracks = shouldIncludeAudio ? try await asset.loadTracks(withMediaType: .audio) : []
         for audioTrack in audioTracks {
             guard let compAudioTrack = composition.addMutableTrack(
                 withMediaType: .audio,
@@ -101,7 +104,11 @@ public final class VideoExportService: Sendable {
 
         let burnIn = BurnInAnnotation.from(options.annotations)
         let hasCrop = options.cropRect.map { $0.width > 0 && $0.height > 0 } ?? false
-        let needsComposition = hasCrop || !burnIn.isEmpty || options.smartZoom || options.showKeystrokes || options.showClicks || options.showTypingHighlight
+        let needsFPSResample = options.outputFPS.map { target in
+            let clamped = Float(max(5, min(60, target)))
+            return nominalFPS.isFinite && nominalFPS > clamped + 1.5
+        } ?? false
+        let needsComposition = rate > 1.05 || needsFPSResample || hasCrop || !burnIn.isEmpty || options.smartZoom || options.showKeystrokes || options.showClicks || options.showTypingHighlight
 
         var videoComposition: AVMutableVideoComposition?
 
@@ -143,12 +150,15 @@ public final class VideoExportService: Sendable {
 
             vComp.renderSize = targetRenderSize
             let effectiveFPS: Int32
-            if nominalFPS.isFinite && nominalFPS >= 15 {
+            if let requestedFPS = options.outputFPS, requestedFPS > 0 {
+                effectiveFPS = Int32(max(5, min(60, requestedFPS)))
+            } else if nominalFPS.isFinite && nominalFPS >= 15 {
                 effectiveFPS = min(60, Int32(nominalFPS.rounded()))
             } else {
                 effectiveFPS = 30
             }
             vComp.frameDuration = CMTime(value: 1, timescale: effectiveFPS)
+            vComp.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
             videoComposition = vComp
         }
 

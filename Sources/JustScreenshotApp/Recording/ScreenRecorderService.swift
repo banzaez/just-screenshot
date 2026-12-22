@@ -70,7 +70,8 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
         rect: CGRect,
         destinationURL: URL,
         capturesAudio: Bool = false,
-        captureMicrophone: Bool = false
+        captureMicrophone: Bool = false,
+        frameRate: Int = 60
     ) async throws {
         enum StartGate {
             case busy
@@ -141,6 +142,8 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
         // Размеры должны быть четными и >= 2 для H.264
         config.width = targetWidth % 2 == 0 ? targetWidth : targetWidth + 1
         config.height = targetHeight % 2 == 0 ? targetHeight : targetHeight + 1
+        let clampedFPS = max(5, min(60, frameRate))
+        config.minimumFrameInterval = CMTime(value: 1, timescale: Int32(clampedFPS))
         config.showsCursor = true
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.capturesAudio = capturesAudio
@@ -168,7 +171,7 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
             AVVideoHeightKey: config.height,
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: averageBitRate,
-                AVVideoExpectedSourceFrameRateKey: 60
+                AVVideoExpectedSourceFrameRateKey: clampedFPS
             ]
         ]
 

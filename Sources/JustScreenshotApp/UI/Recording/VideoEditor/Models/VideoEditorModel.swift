@@ -312,12 +312,15 @@ public final class VideoEditorModel {
     }
 
     public func currentExportOptions(gifFPS: Int = 15) -> VideoExportOptions {
-        VideoExportOptions(
+        let configuredFPS = AppSettings.shared.recordingFrameRate
+        let resolvedGifFPS = min(gifFPS, max(5, configuredFPS))
+        return VideoExportOptions(
             trimStart: trimStart,
             trimEnd: trimEnd,
             playbackRate: playbackRate,
             cropRect: hasCustomCrop ? cropRect : nil,
-            gifFPS: gifFPS,
+            gifFPS: resolvedGifFPS,
+            outputFPS: configuredFPS,
             annotations: annotations,
             blurStyle: blurStyle,
             blurIntensity: blurIntensity,

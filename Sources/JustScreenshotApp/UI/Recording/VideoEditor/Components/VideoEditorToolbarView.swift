@@ -45,6 +45,12 @@ public struct VideoEditorToolbarView: View {
             .overlay(Divider(), alignment: .bottom)
     }
 
+    private var toolbarSeparator: some View {
+        Divider()
+            .frame(height: 18)
+            .padding(.horizontal, 2)
+    }
+
     private var toolbarContent: some View {
         HStack(spacing: 8) {
             // Отступ слева под кнопки окна macOS ("светофор")
@@ -146,6 +152,8 @@ public struct VideoEditorToolbarView: View {
             .fixedSize()
             .help(L("video_editor.blur_help"))
             .accessibilityLabel(L("video_editor.blur_help"))
+
+            toolbarSeparator
 
             // Умный зум на курсор (Smart Zoom / Camera Follow) с настройками
             HStack(spacing: 0) {
@@ -367,6 +375,8 @@ public struct VideoEditorToolbarView: View {
             .help(L("video_editor.clicks_help"))
             .accessibilityLabel(L("video_editor.clicks_help"))
 
+            toolbarSeparator
+
             // Скорость воспроизведения
             Menu {
                 ForEach(Self.playbackRatePresets, id: \.rate) { preset in
@@ -402,6 +412,7 @@ public struct VideoEditorToolbarView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
+            .help(L("video_editor.speed_10"))
 
             Spacer(minLength: 16)
 

@@ -66,6 +66,7 @@ public final class AppSettings {
         static let recordKeystrokes = "settings_record_keystrokes"
         static let recordSystemAudio = "settings_record_system_audio"
         static let recordMicrophone = "settings_record_microphone"
+        static let recordingFrameRate = "settings_recording_frame_rate"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -150,6 +151,20 @@ public final class AppSettings {
         didSet { defaults.set(recordMicrophone, forKey: Keys.recordMicrophone) }
     }
 
+    /// Целевая частота кадров при записи видео (5, 10, 15, 24, 30 или 60 fps)
+    public static let supportedRecordingFrameRates: [Int] = [5, 10, 15, 24, 30, 60]
+
+    public var recordingFrameRate: Int {
+        didSet {
+            let normalized = Self.supportedRecordingFrameRates.contains(recordingFrameRate) ? recordingFrameRate : 60
+            if normalized != recordingFrameRate {
+                recordingFrameRate = normalized
+                return
+            }
+            defaults.set(recordingFrameRate, forKey: Keys.recordingFrameRate)
+        }
+    }
+
     // Горячие клавиши (Основной вариант + Альтернативный)
     public var shortcutArea: ShortcutKey? {
         didSet { savePrimaryShortcut(shortcutArea, key: ShortcutAction.area.primaryKey) }
@@ -222,6 +237,8 @@ public final class AppSettings {
         self.recordKeystrokes = defaults.object(forKey: Keys.recordKeystrokes) as? Bool ?? true
         self.recordSystemAudio = defaults.object(forKey: Keys.recordSystemAudio) as? Bool ?? false
         self.recordMicrophone = defaults.object(forKey: Keys.recordMicrophone) as? Bool ?? false
+        let storedFPS = defaults.object(forKey: Keys.recordingFrameRate) as? Int ?? 60
+        self.recordingFrameRate = Self.supportedRecordingFrameRates.contains(storedFPS) ? storedFPS : 60
 
         self.shortcutArea = Self.loadPrimaryShortcut(key: ShortcutAction.area.primaryKey, defaultValue: DefaultShortcuts.area, defaults: defaults)
         self.shortcutAreaAlt = Self.loadShortcut(key: ShortcutAction.area.altKey, defaults: defaults)

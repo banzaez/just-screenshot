@@ -240,8 +240,77 @@ struct VideoAndAnimatedExportTests {
             )
             let outAsset = AVURLAsset(url: destURL)
             let outDuration = try await outAsset.load(.duration).seconds
+            let outTrack = try #require(try await outAsset.loadTracks(withMediaType: .video).first)
+            let outFPS = try await outTrack.load(.nominalFrameRate)
             let expected = 2.0 / Double(rate)
             #expect(abs(outDuration - expected) < 0.15, "rate=\(rate): got \(outDuration)s, expected ~\(expected)s")
+            #expect(outFPS <= 61.0, "rate=\(rate): fps=\(outFPS) should be resampled to <= 60 fps")
         }
+
+        // Также проверяем ветку с videoComposition (smartZoom + crop) и GIF
+        for rate: Float in [0.5, 2.0, 4.0, 8.0] {
+            let compURL = tempDir.appendingPathComponent("comp_\(rate).mp4")
+            let compOpts = VideoExportOptions(
+                trimStart: 0.0,
+                trimEnd: 2.0,
+                playbackRate: rate,
+                cropRect: CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8),
+                smartZoom: true,
+                smartZoomScale: .subtle
+            )
+            try await VideoExportService.shared.exportVideo(
+                sourceURL: sourceURL,
+                destinationURL: compURL,
+                options: compOpts,
+                progressHandler: { _ in }
+            )
+            let compDur = try await AVURLAsset(url: compURL).load(.duration).seconds
+            let expected = 2.0 / Double(rate)
+            #expect(abs(compDur - expected) < 0.15, "comp rate=\(rate): got \(compDur)s, expected ~\(expected)s")
+
+            let gifURL = tempDir.appendingPathComponent("out_\(rate).gif")
+            let gifOpts = VideoExportOptions(
+                trimStart: 0.0,
+                trimEnd: 2.0,
+                playbackRate: rate,
+                gifFPS: 15
+            )
+            try await VideoExportService.shared.exportGIF(
+                sourceURL: sourceURL,
+                destinationURL: gifURL,
+                options: gifOpts,
+                progressHandler: { _ in }
+            )
+            let gifSource = try #require(CGImageSourceCreateWithURL(gifURL as CFURL, nil))
+            let frames = CGImageSourceGetCount(gifSource)
+            let expectedFrames = max(1, Int(ceil((2.0 / Double(rate)) * 15.0)))
+            #expect(abs(frames - expectedFrames) <= 2, "gif rate=\(rate): got \(frames) frames, expected ~\(expectedFrames)")
+        }
+
+        // Проверяем с двумя аудиодорожками и таймлапс-скоростью rate=8.0
+        let audioSrcURL = tempDir.appendingPathComponent("src_audio.mp4")
+        let audioOutURL = tempDir.appendingPathComponent("out_audio_8x.mp4")
+        try await writeSyntheticMP4WithDualAudio(to: audioSrcURL, durationSeconds: 0.6)
+        try await VideoExportService.shared.exportVideo(
+            sourceURL: audioSrcURL,
+            destinationURL: audioOutURL,
+            options: VideoExportOptions(trimStart: 0, trimEnd: 0.6, playbackRate: 8.0),
+            progressHandler: { _ in }
+        )
+        let audioAsset = AVURLAsset(url: audioOutURL)
+        let audioOutDur = try await audioAsset.load(.duration).seconds
+        #expect(abs(audioOutDur - (0.6 / 8.0)) < 0.15)
+
+        // Проверяем явный outputFPS в пост-обработке (15fps → 10fps)
+        let fpsOutURL = tempDir.appendingPathComponent("out_10fps.mp4")
+        try await VideoExportService.shared.exportVideo(
+            sourceURL: sourceURL,
+            destinationURL: fpsOutURL,
+            options: VideoExportOptions(trimStart: 0, trimEnd: 2.0, playbackRate: 1.0, outputFPS: 10),
+            progressHandler: { _ in }
+        )
+        let fpsTrack = try #require(try await AVURLAsset(url: fpsOutURL).loadTracks(withMediaType: .video).first)
+        let actualFPS = try await fpsTrack.load(.nominalFrameRate)
+        #expect(actualFPS <= 11.5, "outputFPS=10: got \(actualFPS) fps")
     }
 }
