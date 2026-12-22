@@ -14,6 +14,7 @@ public struct QuickAccessOverlayView: View {
     public let onClose: () -> Void
     public let onHover: (Bool) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var feedback: String?
     @State private var feedbackTask: Task<Void, Never>?
     @State private var justCopiedTask: Task<Void, Never>?
@@ -135,12 +136,15 @@ public struct QuickAccessOverlayView: View {
                         .transition(.opacity)
                 }
             }
-            .animation(.easeOut(duration: 0.15), value: feedback)
-            .animation(.easeOut(duration: 0.15), value: isThumbnailHovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: feedback)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isThumbnailHovered)
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .onHover { isThumbnailHovered = $0 }
             .onTapGesture(perform: onAnnotate)
             .help(L("hud.editor"))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(L("hud.editor"))
+            .accessibilityAddTraits(.isButton)
             .onDrag {
                 ImageExporter.makeDragItemProvider(for: item.image)
             }
@@ -217,12 +221,12 @@ public struct QuickAccessOverlayView: View {
                     ) {
                         onCopy()
                         flash(L("hud.copied"))
-                        withAnimation(.easeInOut(duration: 0.15)) { justCopied = true }
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) { justCopied = true }
                         justCopiedTask?.cancel()
                         justCopiedTask = Task { @MainActor in
                             try? await Task.sleep(for: .seconds(1.4))
                             guard !Task.isCancelled else { return }
-                            withAnimation(.easeInOut(duration: 0.15)) { justCopied = false }
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) { justCopied = false }
                         }
                     }
 

@@ -34,18 +34,20 @@ public final class UpdaterManager: NSObject, SPUUpdaterDelegate {
         }
     }
 
-    @ObservationIgnored public private(set) var updaterController: SPUStandardUpdaterController!
-    @ObservationIgnored private var cancellables = Set<AnyCancellable>()
-
-    override private init() {
-        super.init()
-        self.updaterController = SPUStandardUpdaterController(
+    @ObservationIgnored public private(set) lazy var updaterController: SPUStandardUpdaterController = {
+        SPUStandardUpdaterController(
             startingUpdater: true,
             updaterDelegate: self,
             userDriverDelegate: nil
         )
+    }()
+    @ObservationIgnored private var cancellables = Set<AnyCancellable>()
 
-        updaterController.updater.publisher(for: \.canCheckForUpdates)
+    override private init() {
+        super.init()
+        let controller = self.updaterController
+
+        controller.updater.publisher(for: \.canCheckForUpdates)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] value in
                 self?.canCheckForUpdates = value

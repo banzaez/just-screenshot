@@ -129,7 +129,7 @@ All shortcuts are globally registered and fully configurable in **Settings → H
 
 | Layer | Technologies | Role |
 |:---|:---|:---|
-| **Language & Concurrency** | Swift 6.0 | Modern language features, strict concurrency (`@MainActor`, Sendable) |
+| **Language & Concurrency** | Swift 6.2 | Modern language features, strict concurrency (`@MainActor`, Sendable) |
 | **UI & Windows** | SwiftUI + AppKit | Modern reactive views combined with low-level window & overlay management |
 | **Capture Pipeline** | `ScreenCaptureKit` + `CoreGraphics` | Hardware-accelerated 60 FPS display streaming and low-latency frame sampling |
 | **Video & Encoding** | `AVFoundation` + `libwebp` (`webp.swift`) | High-performance MP4/H.264 muxing, GIF rendering, and animated WebP export |
@@ -215,7 +215,7 @@ just-screenshot/
 ## 🔒 Privacy & Security
 
 Just Screenshot was architected with a strict privacy guarantee:
-- **Zero Network Activity**: The app makes zero external network requests, except when you explicitly check for software updates via Sparkle.
+- **Zero Network Activity**: The app makes zero external network requests, except for Sparkle update checks (automatic background checks are enabled by default).
 - **Zero Analytics**: No telemetry, crash reporters, or behavioral tracking libraries are bundled.
 - **Keystroke Privacy**: Keystroke recording automatically skips macOS secure text input fields (passwords) and can be disabled anytime in **Settings → Recording**.
 - **Local Storage**: Captures and history reside entirely in your local directories (`~/Movies` or user-defined folders).
