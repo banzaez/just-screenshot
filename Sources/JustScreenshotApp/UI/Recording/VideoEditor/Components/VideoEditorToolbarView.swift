@@ -3,6 +3,16 @@ import AppKit
 
 /// Верхняя панель инструментов видеоредактора: аннотации, стили, обрезка, скорость, экспорт
 public struct VideoEditorToolbarView: View {
+    private static let playbackRatePresets: [(rate: Float, localizationKey: String)] = [
+        (0.5, "video_editor.speed_05"),
+        (1.0, "video_editor.speed_10"),
+        (1.5, "video_editor.speed_15"),
+        (2.0, "video_editor.speed_20"),
+        (2.5, "video_editor.speed_25"),
+        (3.0, "video_editor.speed_30"),
+        (4.0, "video_editor.speed_40"),
+        (8.0, "video_editor.speed_80"),
+    ]
     @Bindable var model: VideoEditorModel
     var justCopied: Bool
     var onCopy: () -> Void
@@ -359,10 +369,17 @@ public struct VideoEditorToolbarView: View {
 
             // Скорость воспроизведения
             Menu {
-                Button(L("video_editor.speed_05")) { model.setRate(0.5) }
-                Button(L("video_editor.speed_10")) { model.setRate(1.0) }
-                Button(L("video_editor.speed_15")) { model.setRate(1.5) }
-                Button(L("video_editor.speed_20")) { model.setRate(2.0) }
+                ForEach(Self.playbackRatePresets, id: \.rate) { preset in
+                    Button {
+                        model.setRate(preset.rate)
+                    } label: {
+                        if abs(model.playbackRate - preset.rate) < 0.01 {
+                            Label(L(preset.localizationKey), systemImage: "checkmark")
+                        } else {
+                            Text(L(preset.localizationKey))
+                        }
+                    }
+                }
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "gauge.with.needle")
@@ -377,9 +394,10 @@ public struct VideoEditorToolbarView: View {
                 }
                 .padding(.horizontal, 9)
                 .frame(height: 30)
+                .foregroundStyle(abs(model.playbackRate - 1.0) > 0.01 ? Color.white : Color.primary)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.white.opacity(0.08))
+                        .fill(abs(model.playbackRate - 1.0) > 0.01 ? Color.accentColor.opacity(0.8) : Color.white.opacity(0.08))
                 )
             }
             .menuStyle(.borderlessButton)
