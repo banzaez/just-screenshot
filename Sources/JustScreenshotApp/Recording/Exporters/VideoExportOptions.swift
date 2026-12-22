@@ -5,7 +5,7 @@ import CoreGraphics
 public struct VideoExportOptions: Sendable {
     public var trimStart: Double // секунды
     public var trimEnd: Double   // секунды
-    public var playbackRate: Float // 0.5, 1.0, 1.5, 2.0
+    public var playbackRate: Float // 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 8.0
     public var cropRect: CGRect?  // нормализованные координаты [0...1]
     public var gifFPS: Int
     public var annotations: [VideoAnnotationItem]

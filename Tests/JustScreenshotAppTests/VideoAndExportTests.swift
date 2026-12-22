@@ -216,4 +216,32 @@ struct VideoAndAnimatedExportTests {
 
         #expect(peakAmplitude > 0.05)
     }
+
+    @Test func testMP4ExportAppliesPlaybackRate() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("PlaybackRateE2E-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let sourceURL = tempDir.appendingPathComponent("src.mp4")
+        try await writeSyntheticMP4(to: sourceURL, width: 160, height: 120, fps: 15, durationSeconds: 2.0)
+
+        for rate: Float in [0.5, 2.0, 4.0, 8.0] {
+            let destURL = tempDir.appendingPathComponent("out_\(rate).mp4")
+            let options = VideoExportOptions(
+                trimStart: 0.0,
+                trimEnd: 2.0,
+                playbackRate: rate
+            )
+            try await VideoExportService.shared.exportVideo(
+                sourceURL: sourceURL,
+                destinationURL: destURL,
+                options: options,
+                progressHandler: { _ in }
+            )
+            let outAsset = AVURLAsset(url: destURL)
+            let outDuration = try await outAsset.load(.duration).seconds
+            let expected = 2.0 / Double(rate)
+            #expect(abs(outDuration - expected) < 0.15, "rate=\(rate): got \(outDuration)s, expected ~\(expected)s")
+        }
+    }
 }
