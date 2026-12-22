@@ -59,20 +59,13 @@ struct PermissionsAndUpdaterTests {
     }
 
     @Test @MainActor func testUpdaterStatusMapping() {
-        let manager = UpdaterManager.shared
-        let previousStatus = manager.status
-        defer { manager.status = previousStatus }
+        #expect(!UpdaterManager.isErrorStatus(nil))
+        #expect(UpdaterManager.statusMessage(for: nil) == nil)
 
-        manager.status = nil
-        #expect(!manager.isLastStatusError)
-        #expect(manager.lastStatus == nil)
+        #expect(!UpdaterManager.isErrorStatus(.upToDate))
+        #expect(UpdaterManager.statusMessage(for: .upToDate) == L("menu.up_to_date"))
 
-        manager.status = .upToDate
-        #expect(!manager.isLastStatusError)
-        #expect(manager.lastStatus == L("menu.up_to_date"))
-
-        manager.status = .error("Network error")
-        #expect(manager.isLastStatusError)
-        #expect(manager.lastStatus == "Network error")
+        #expect(UpdaterManager.isErrorStatus(.error("Network error")))
+        #expect(UpdaterManager.statusMessage(for: .error("Network error")) == "Network error")
     }
 }

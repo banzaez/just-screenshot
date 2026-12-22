@@ -10,6 +10,7 @@ jobs:
   build-and-test:
     # Requires macOS runner with Swift 6.2+ toolchain
     runs-on: macos-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
