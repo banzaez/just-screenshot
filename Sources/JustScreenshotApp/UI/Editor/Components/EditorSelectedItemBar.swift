@@ -127,6 +127,12 @@ public struct EditorSelectedItemBar: View {
                             EditorIconButton("minus", title: L("editor.selected.num_minus")) { onCounterChange(max(1, item.counterNumber - 1)) }
                             Text("№ \(item.counterNumber)").font(.callout.monospacedDigit()).frame(width: 44)
                             EditorIconButton("plus", title: L("editor.selected.num_plus")) { onCounterChange(item.counterNumber + 1) }
+                            Divider().frame(height: 20)
+                            SelectedAnnotationBarControls.FontSizeControls(
+                                fontSize: item.counterFontSize,
+                                onSmaller: { onFontSizeChange(max(10, item.counterFontSize - 2)) },
+                                onLarger: { onFontSizeChange(min(96, item.counterFontSize + 2)) }
+                            )
                         }
                         
                         if item.tool == .magnifier {

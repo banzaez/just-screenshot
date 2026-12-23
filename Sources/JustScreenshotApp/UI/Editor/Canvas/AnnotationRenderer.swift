@@ -324,12 +324,12 @@ public enum AnnotationRenderer {
             context.restoreGState()
 
         case .counter:
-            let radius: CGFloat = 16
+            let radius = item.counterRadius
             let rect = CGRect(x: p1.x - radius, y: p1.y - radius, width: radius * 2, height: radius * 2)
             context.fillEllipse(in: rect)
 
             let numStr = "\(item.counterNumber)" as NSString
-            let font = NSFont.boldSystemFont(ofSize: 15)
+            let font = NSFont.boldSystemFont(ofSize: item.counterFontSize)
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: font,
                 .foregroundColor: NSColor.white

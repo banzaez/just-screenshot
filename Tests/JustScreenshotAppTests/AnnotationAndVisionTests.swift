@@ -264,4 +264,13 @@ struct AnnotationEditorAndVisionTests {
         #expect(managed.window.contentView == nil)
         #expect(managed.window.delegate == nil)
     }
+
+    @Test func testCounterSizeScalesBoundingBox() {
+        let small = AnnotationItem(tool: .counter, startPoint: CGPoint(x: 50, y: 50), endPoint: CGPoint(x: 50, y: 50), counterNumber: 1, fontSize: 12)
+        let large = AnnotationItem(tool: .counter, startPoint: CGPoint(x: 50, y: 50), endPoint: CGPoint(x: 50, y: 50), counterNumber: 1, fontSize: 36)
+        #expect(large.counterRadius > small.counterRadius)
+        #expect(large.boundingBox.width > small.boundingBox.width)
+        #expect(abs(large.boundingBox.midX - 50) < 0.01)
+        #expect(abs(large.boundingBox.midY - 50) < 0.01)
+    }
 }
