@@ -47,7 +47,8 @@ extension AppWindowManager {
         needsSampler: Bool,
         onCompleteRect: @escaping (CGRect, [CGWindowID]) -> Void,
         onCompleteWindow: @escaping (SCWindow) -> Void = { _ in },
-        onCancel: @escaping () -> Void
+        onCancel: @escaping () -> Void,
+        configureOverlays: ((UUID, [AreaOverlayWindow]) -> Void)? = nil
     ) -> (token: UUID, overlays: [AreaOverlayWindow])? {
         let token = beginOverlaySession()
         let screens = activeScreens()
@@ -83,6 +84,7 @@ extension AppWindowManager {
                 }
             )
         }
+        configureOverlays?(token, overlays)
         presentOverlays(overlays, onCancel: onCancel)
 
         if needsSampler,

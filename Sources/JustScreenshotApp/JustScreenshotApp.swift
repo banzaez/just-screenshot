@@ -13,6 +13,7 @@ struct JustScreenshotApp: App {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(350))
             AppWindowManager.shared.showOnboardingIfNeeded()
+            TextRecognizer.warmUp()
         }
     }
 

@@ -24,7 +24,7 @@ final class AreaSelectionNSView: NSView {
     }
 
     func installPalette(_ state: CapturePaletteState, action: @escaping (CapturePalette.Action) -> Void) {
-        let host = NSHostingView(rootView: CapturePalette(
+        let host = PaletteFirstMouseHostingView(rootView: CapturePalette(
             state: state, canRepeat: AppSettings.shared.lastCapturedRect != nil, action: action
         ))
         paletteView = host
@@ -67,6 +67,7 @@ final class AreaSelectionNSView: NSView {
     private var startPoint: CGPoint?
     private var currentPoint: CGPoint?
     private var hoveredWindow: SCWindow?
+    private var hasLoadedWindows = false
     private var trackingArea: NSTrackingArea?
     private var localFlagsMonitor: Any?
     private var globalFlagsMonitor: Any?
@@ -99,6 +100,7 @@ final class AreaSelectionNSView: NSView {
         self.screen = screen
         self.mode = mode
         self.visibleWindows = visibleWindows.isEmpty ? [] : Self.sortedFrontToBack(visibleWindows)
+        self.hasLoadedWindows = !visibleWindows.isEmpty
         self.sampler = ScreenPixelSampler(image: backgroundImage)
         self.hasSampler = backgroundImage != nil
         self.onCompleteRect = onCompleteRect
@@ -146,6 +148,7 @@ final class AreaSelectionNSView: NSView {
         self.screen = screen
         self.mode = mode
         self.visibleWindows = visibleWindows.isEmpty ? [] : Self.sortedFrontToBack(visibleWindows)
+        self.hasLoadedWindows = !visibleWindows.isEmpty
         self.sampler = ScreenPixelSampler(image: backgroundImage)
         self.hasSampler = backgroundImage != nil
         self.onCompleteRect = onCompleteRect
@@ -157,6 +160,7 @@ final class AreaSelectionNSView: NSView {
         isWindowPickClick = false
         isWindowModeToggled = false
         isShiftPressed = NSEvent.modifierFlags.contains(.shift)
+        isOptionPressed = NSEvent.modifierFlags.contains(.option)
         startPoint = nil
         hoveredWindow = nil
 
@@ -188,6 +192,7 @@ final class AreaSelectionNSView: NSView {
 
     func updateVisibleWindows(_ windows: [SCWindow], alreadySorted: Bool = false) {
         visibleWindows = (windows.isEmpty || alreadySorted) ? windows : Self.sortedFrontToBack(windows)
+        hasLoadedWindows = true
         guard isWindowSelectionActive else { return }
         if let loc = currentPoint {
             hoveredWindow = windowUnderCursor(at: loc)
@@ -208,6 +213,7 @@ final class AreaSelectionNSView: NSView {
         startPoint = nil
         currentPoint = nil
         hoveredWindow = nil
+        hasLoadedWindows = false
         visibleWindows = []
         sampler = ScreenPixelSampler(image: nil)
         hasSampler = false
@@ -419,6 +425,10 @@ final class AreaSelectionNSView: NSView {
                 startPoint = nil
                 currentPoint = nil
                 onCompleteWindow(hovered)
+                return
+            }
+            if !hasLoadedWindows {
+                NSSound.beep()
                 return
             }
             onCancel()
@@ -722,5 +732,12 @@ final class AreaSelectionNSView: NSView {
                 topSafeInset: topSafeInset
             )
         )
+    }
+}
+
+/// NSHostingView палитры, принимающий первый клик без предварительной активации окна оверлея
+private final class PaletteFirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
     }
 }

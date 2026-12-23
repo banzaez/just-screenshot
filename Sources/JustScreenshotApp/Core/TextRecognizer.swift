@@ -1,8 +1,51 @@
 import AppKit
 import Vision
+import os.lock
 
 /// Распознавание текста на изображении (OCR) и QR-кодов через Vision
 public enum TextRecognizer {
+    nonisolated private static let warmUpLock = OSAllocatedUnfairLock<Bool>(initialState: false)
+
+    /// Однократный фоновый прогрев движка Vision (OCR + QR), чтобы первое распознавание не тормозило
+    public static func warmUp() {
+        let shouldRun = warmUpLock.withLock { started in
+            if started { return false }
+            started = true
+            return true
+        }
+        guard shouldRun else { return }
+
+        Task.detached(priority: .utility) {
+            let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+            guard let ctx = CGContext(
+                data: nil,
+                width: 64,
+                height: 64,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return }
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+            guard let cgImage = ctx.makeImage() else { return }
+
+            let textRequest = VNRecognizeTextRequest()
+            textRequest.recognitionLevel = .accurate
+            textRequest.usesLanguageCorrection = true
+            textRequest.automaticallyDetectsLanguage = true
+
+            let qrRequest = VNDetectBarcodesRequest()
+            qrRequest.symbologies = [.qr]
+
+            let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+            do {
+                try handler.perform([textRequest, qrRequest])
+            } catch {
+                AppLogger.capture.debug("Vision warm-up skipped: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
 
     /// Распознавание QR-кодов на изображении с возвратом закодированных строк
     @MainActor

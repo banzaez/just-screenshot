@@ -20,6 +20,7 @@ public struct QuickAccessOverlayView: View {
     @State private var justCopiedTask: Task<Void, Never>?
     @State private var isThumbnailHovered = false
     @State private var justCopied = false
+    @State private var isRecognizingOCR = false
     @State private var detectedQR: String?
 
     public init(
@@ -57,9 +58,11 @@ public struct QuickAccessOverlayView: View {
         return "\(Int(item.image.size.width)) × \(Int(item.image.size.height)) px"
     }
 
-    private func flash(_ text: String) {
+    private func flash(_ text: String, autoClear: Bool = true) {
         feedbackTask?.cancel()
+        feedbackTask = nil
         feedback = text
+        guard autoClear else { return }
         feedbackTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_600_000_000)
             if !Task.isCancelled {
@@ -244,8 +247,11 @@ public struct QuickAccessOverlayView: View {
                         style: .secondary,
                         tooltip: L("hud.ocr_button")
                     ) {
-                        flash(L("hud.recognizing"))
+                        guard !isRecognizingOCR else { return }
+                        isRecognizingOCR = true
+                        flash(L("hud.recognizing"), autoClear: false)
                         onOCR { text in
+                            isRecognizingOCR = false
                             flash(text.isEmpty ? L("hud.ocr_not_found") : L("hud.ocr_copied", text.count))
                         }
                     }
