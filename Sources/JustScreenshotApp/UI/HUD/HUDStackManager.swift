@@ -125,7 +125,7 @@ final class HUDStackManager {
     }
 
     /// Отображение легкого всплывающего тоста (например, при быстром OCR захвате текста)
-    func showToast(text: String, icon: String = "checkmark.circle.fill") {
+    func showToast(text: String, icon: String = "checkmark.circle.fill", autoDismiss: Bool = true) {
         toastDismissTask?.cancel()
         toastDismissTask = nil
         if let previous = activeToastWindow {
@@ -162,6 +162,7 @@ final class HUDStackManager {
         }
 
         activeToastWindow = window
+        guard autoDismiss else { return }
         toastDismissTask = Task { @MainActor [weak self, weak window] in
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard !Task.isCancelled, let window else { return }

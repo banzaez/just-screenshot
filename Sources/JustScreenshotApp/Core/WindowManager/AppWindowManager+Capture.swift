@@ -110,6 +110,7 @@ extension AppWindowManager {
     }
 
     private func recognizeTextAndNotify(in image: NSImage) async {
+        hudStack.showToast(text: L("hud.recognizing"), icon: "text.viewfinder", autoDismiss: false)
         let text = await TextRecognizer.recognize(in: image)
         if !text.isEmpty {
             ImageExporter.copyText(text)
@@ -124,7 +125,7 @@ extension AppWindowManager {
     private func presentAreaOverlays(delaySeconds: Int = 0) {
         let palette = delaySeconds == 0 && recordingPhase == .idle
             ? CapturePaletteState() : nil
-        let session = presentSelectionOverlays(
+        presentSelectionOverlays(
             mode: .areaOnly,
             needsSampler: true,
             onCompleteRect: { [weak self] rect, overlayIDs in
@@ -163,40 +164,42 @@ extension AppWindowManager {
                     }
                 }
             },
-            onCancel: {}
-        )
-        guard let palette, let session else { return }
-        let token = session.token
-        for overlay in session.overlays {
-            guard let view = overlay.contentView as? AreaSelectionNSView else { continue }
-            view.installPalette(palette) { [weak self, weak view] action in
-                guard let self, self.overlayToken == token else { return }
-                switch action {
-                case .select(let tool):
-                    palette.tool = tool
-                case .move:
-                    palette.atBottom.toggle()
-                case .cancel:
-                    self.closeAllOverlays()
-                    return
-                case .repeatLast:
-                    self.closeAllOverlays()
-                    self.repeatLastCapture()
-                    return
-                case .history:
-                    self.closeAllOverlays()
-                    self.showHistory()
-                    return
-                case .screen:
-                    palette.tool = .area
-                    view?.captureFullCurrentScreen()
-                    return
-                }
-                for window in self.overlayWindows {
-                    (window.contentView as? AreaSelectionNSView)?.refreshPalette()
+            onCancel: {},
+            configureOverlays: palette.map { palette in
+                { [weak self] token, overlays in
+                    for overlay in overlays {
+                        guard let view = overlay.contentView as? AreaSelectionNSView else { continue }
+                        view.installPalette(palette) { [weak self, weak view] action in
+                            guard let self, self.overlayToken == token else { return }
+                            switch action {
+                            case .select(let tool):
+                                palette.tool = tool
+                            case .move:
+                                palette.atBottom.toggle()
+                            case .cancel:
+                                self.closeAllOverlays()
+                                return
+                            case .repeatLast:
+                                self.closeAllOverlays()
+                                self.repeatLastCapture()
+                                return
+                            case .history:
+                                self.closeAllOverlays()
+                                self.showHistory()
+                                return
+                            case .screen:
+                                palette.tool = .area
+                                view?.captureFullCurrentScreen()
+                                return
+                            }
+                            for window in self.overlayWindows {
+                                (window.contentView as? AreaSelectionNSView)?.refreshPalette()
+                            }
+                        }
+                    }
                 }
             }
-        }
+        )
     }
 
     public func cancelActiveTimedCapture() {
