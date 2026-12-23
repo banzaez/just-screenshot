@@ -89,13 +89,24 @@ public struct AnnotationItem: Identifiable, Sendable {
         }
     }
 
+    /// Размер шрифта числа внутри счётчика (pt)
+    public var counterFontSize: CGFloat {
+        max(10, min(96, fontSize > 0 ? fontSize : 16))
+    }
+
+    /// Радиус кружка счётчика, пропорциональный размеру шрифта
+    public var counterRadius: CGFloat {
+        max(12, counterFontSize * 1.05)
+    }
+
     /// Рамка выделения для не-линейных элементов (в системе элемента, без поворота)
     public var boundingBox: CGRect {
         switch tool {
         case .select, .crop:
             return .zero
         case .counter:
-            return CGRect(x: startPoint.x - 19, y: startPoint.y - 19, width: 38, height: 38)
+            let half = counterRadius + 3
+            return CGRect(x: startPoint.x - half, y: startPoint.y - half, width: half * 2, height: half * 2)
         case .text:
             let s = textSize
             return CGRect(x: startPoint.x - 4, y: startPoint.y - 2, width: s.width + 8, height: s.height + 4)

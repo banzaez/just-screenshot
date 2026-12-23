@@ -255,7 +255,8 @@ public struct AnnotationCanvasView: View {
                 endPoint: start,
                 color: model.selectedColor,
                 lineWidth: model.lineWidth,
-                counterNumber: model.nextCounterNumber
+                counterNumber: model.nextCounterNumber,
+                fontSize: model.fontSize
             )
         case .select, .crop:
             break

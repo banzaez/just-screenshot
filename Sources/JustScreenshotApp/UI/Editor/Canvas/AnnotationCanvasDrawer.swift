@@ -136,9 +136,15 @@ enum AnnotationCanvasDrawer {
             context.stroke(Path(ellipseIn: rect), with: .color(item.color), style: style)
         case .counter:
             let c = item.startPoint
-            let path = Path(ellipseIn: CGRect(x: c.x - 16, y: c.y - 16, width: 32, height: 32))
+            let r = item.counterRadius
+            let path = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
             context.fill(path, with: .color(item.color))
-            context.draw(Text("\(item.counterNumber)").font(.system(size: 15, weight: .bold)).foregroundColor(.white), at: c)
+            context.draw(
+                Text("\(item.counterNumber)")
+                    .font(.system(size: item.counterFontSize, weight: .bold))
+                    .foregroundColor(.white),
+                at: c
+            )
         case .blur:
             if let blurred = blurredImage {
                 var clipped = context
