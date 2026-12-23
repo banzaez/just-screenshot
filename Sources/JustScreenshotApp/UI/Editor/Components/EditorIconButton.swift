@@ -6,6 +6,7 @@ public struct EditorIconButton: View {
     var title: String? = nil
     var isActive: Bool = false
     var width: CGFloat = 36
+    @State private var hovered = false
     let action: () -> Void
     
     public init(_ systemName: String, title: String? = nil, isActive: Bool = false, width: CGFloat = 36, action: @escaping () -> Void) {
@@ -19,16 +20,17 @@ public struct EditorIconButton: View {
     public var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 14, weight: .medium))
                 .frame(width: width, height: 30)
-                .foregroundStyle(isActive ? Color.white : Color.primary.opacity(0.85))
+                .foregroundStyle(isActive ? StudioStyle.highlight : Color.primary.opacity(hovered ? 1 : 0.82))
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(isActive ? Color.accentColor : Color.clear)
+                        .fill(isActive ? StudioStyle.selection : (hovered ? StudioStyle.field : Color.clear))
                 )
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovered = $0 }
         .help(title ?? "")
         .accessibilityLabel(title ?? systemName)
         .accessibilityAddTraits(isActive ? .isSelected : [])

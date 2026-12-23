@@ -211,25 +211,12 @@ struct HistoryCard: View {
             }
         }
         .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.ultraThinMaterial)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        stops: [
-                            .init(color: (hovering || isSelected) ? Color.accentColor.opacity(0.8) : Color.white.opacity(0.28), location: 0.0),
-                            .init(color: (hovering || isSelected) ? Color.accentColor.opacity(0.35) : Color.white.opacity(0.08), location: 0.4),
-                            .init(color: Color.white.opacity(0.02), location: 1.0)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: (hovering || isSelected) ? 1.5 : 1
-                )
-        )
+        .background(StudioStyle.panel, in: RoundedRectangle(cornerRadius: 14))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(isSelected ? StudioStyle.highlight : Color.primary.opacity(hovering ? 0.25 : 0.08),
+                              lineWidth: isSelected ? 2 : 1)
+        }
         .shadow(color: Color.black.opacity(hovering ? 0.12 : 0.04), radius: hovering ? 8 : 4, x: 0, y: hovering ? 4 : 2)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hovering)
         .contextMenu {

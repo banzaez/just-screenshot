@@ -1,4 +1,5 @@
 import Cocoa
+import SwiftUI
 import ScreenCaptureKit
 import QuartzCore
 
@@ -13,6 +14,51 @@ final class AreaSelectionNSView: NSView {
     private var onNeedBackgroundSample: (() -> Void)?
     private var onColorPicked: ((String) -> Void)?
 
+    private(set) var paletteView: NSHostingView<CapturePalette>?
+    private var palette: CapturePaletteState? { paletteView?.rootView.state }
+    private var pickingColor: Bool { palette?.tool == .color }
+
+    private func isOverPalette(_ point: CGPoint) -> Bool {
+        guard let host = paletteView, !host.isHidden else { return false }
+        return host.frame.contains(point)
+    }
+
+    func installPalette(_ state: CapturePaletteState, action: @escaping (CapturePalette.Action) -> Void) {
+        let host = NSHostingView(rootView: CapturePalette(
+            state: state, canRepeat: AppSettings.shared.lastCapturedRect != nil, action: action
+        ))
+        paletteView = host
+        addSubview(host)
+        refreshPalette()
+    }
+
+    func refreshPalette() {
+        guard let host = paletteView else { return }
+        let state = host.rootView.state
+        startPoint = nil
+        mode = state.tool.overlayMode
+        isWindowModeToggled = false
+        isWindowPickClick = false
+        let visible = screen.visibleFrame.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
+        let size = host.fittingSize
+        let scale = min(1, max(1, visible.width - 16) / max(1, size.width))
+        let width = ceil(size.width * scale)
+        let height = ceil(size.height * scale)
+        host.frame = NSRect(x: floor(visible.midX - width / 2),
+                            y: state.atBottom ? visible.minY + 16 : visible.maxY - height - 16,
+                            width: width, height: height)
+        host.bounds.size = size
+        window?.invalidateCursorRects(for: self)
+        window?.makeFirstResponder(self)
+        if isWindowSelectionActive, let point = currentPoint {
+            hoveredWindow = windowUnderCursor(at: point)
+        } else {
+            hoveredWindow = nil
+        }
+        requestSamplerIfNeeded()
+        syncLayers()
+    }
+
     private var isDragging = false
     private var isShiftPressed = false
     private var isOptionPressed = false
@@ -26,11 +72,11 @@ final class AreaSelectionNSView: NSView {
     private var globalFlagsMonitor: Any?
 
     private var isWindowSelectionActive: Bool {
-        mode == .windowOnly || ((isShiftPressed || isWindowModeToggled) && !isDragging)
+        mode == .windowOnly || (!pickingColor && (isShiftPressed || isWindowModeToggled) && !isDragging)
     }
 
     private var isColorLoupeActive: Bool {
-        isOptionPressed && !isShiftPressed && !isDragging && mode == .areaOnly && hasSampler
+        (pickingColor || (isOptionPressed && !isShiftPressed)) && !isDragging && mode == .areaOnly && hasSampler
     }
 
     private var sampler: ScreenPixelSampler
@@ -150,6 +196,8 @@ final class AreaSelectionNSView: NSView {
     }
 
     func resetOverlayState() {
+        paletteView?.removeFromSuperview()
+        paletteView = nil
         stopFlagsMonitoring()
         isHidden = false
         isDragging = false
@@ -201,6 +249,7 @@ final class AreaSelectionNSView: NSView {
     override func resetCursorRects() {
         super.resetCursorRects()
         addCursorRect(bounds, cursor: .crosshair)
+        if let host = paletteView, !host.isHidden { addCursorRect(host.frame, cursor: .arrow) }
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -217,12 +266,28 @@ final class AreaSelectionNSView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if let host = paletteView,
+           event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
+           let action = CapturePalette.Action.numberKey(event.keyCode) {
+            guard !event.isARepeat, !host.isHidden, !isDragging,
+                  startPoint == nil, !isWindowPickClick else { return }
+            guard action != .repeatLast || host.rootView.canRepeat else { return }
+            host.rootView.action(action)
+            return
+        }
         let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
         switch event.keyCode {
         case 53: // Escape
             onCancel()
         case 49: // Space: переключение область ↔ окно (как в macOS ⌘⇧4)
-            if mode == .areaOnly && !isDragging {
+            if let host = paletteView, !isDragging, !event.isARepeat {
+                let tool = host.rootView.state.tool
+                if tool == .area || tool == .window {
+                    host.rootView.action(.select(tool == .area ? .window : .area))
+                    return
+                }
+            }
+            if paletteView == nil && mode == .areaOnly && !isDragging && !event.isARepeat {
                 isWindowModeToggled.toggle()
                 if isWindowModeToggled, let loc = currentPoint {
                     hoveredWindow = windowUnderCursor(at: loc)
@@ -232,6 +297,7 @@ final class AreaSelectionNSView: NSView {
                 syncLayers()
             }
         case 36, 76: // Return / Enter
+            guard !pickingColor else { return }
             if isWindowSelectionActive, let hovered = hoveredWindow ?? currentPoint.flatMap({ windowUnderCursor(at: $0) }) {
                 onCompleteWindow(hovered)
             } else if isDragging, let start = startPoint, let current = currentPoint {
@@ -247,7 +313,7 @@ final class AreaSelectionNSView: NSView {
                 captureFullCurrentScreen()
             }
         case 3: // F: захватить весь текущий экран
-            if mode != .windowOnly && !isDragging {
+            if mode != .windowOnly && !isDragging && !pickingColor {
                 captureFullCurrentScreen()
             }
         case 123: // Left arrow
@@ -273,7 +339,7 @@ final class AreaSelectionNSView: NSView {
         syncLayers()
     }
 
-    private func captureFullCurrentScreen() {
+    func captureFullCurrentScreen() {
         let scRect = ScreenCoordinateSpace.quartzRect(fromScreenLocal: bounds, screenFrame: screen.frame)
         isHidden = true
         window?.alphaValue = 0
@@ -288,10 +354,16 @@ final class AreaSelectionNSView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let loc = clampedPoint(convert(event.locationInWindow, from: nil))
+        guard !isOverPalette(loc) else { return }
         isShiftPressed = event.modifierFlags.contains(.shift)
         isOptionPressed = event.modifierFlags.contains(.option)
 
-        if event.modifierFlags.contains(.option), !isShiftPressed, mode == .areaOnly, hasSampler {
+        if pickingColor && !hasSampler {
+            requestSamplerIfNeeded()
+            NSSound.beep()
+            return
+        }
+        if isColorLoupeActive {
             let screenPoint = CGPoint(x: loc.x, y: bounds.height - loc.y)
             if let hex = sampler.getPixelHex(at: screenPoint, viewBounds: bounds) {
                 ImageExporter.copyText(hex)
@@ -303,6 +375,7 @@ final class AreaSelectionNSView: NSView {
             }
         }
 
+        guard !pickingColor else { return }
         if isWindowSelectionActive {
             isWindowPickClick = true
             startPoint = nil
@@ -321,6 +394,7 @@ final class AreaSelectionNSView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        guard !pickingColor, startPoint != nil || isWindowPickClick else { return }
         let loc = clampedPoint(convert(event.locationInWindow, from: nil))
         if isWindowSelectionActive || isWindowPickClick {
             moveCursor(to: loc)
@@ -336,6 +410,7 @@ final class AreaSelectionNSView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard !pickingColor, startPoint != nil || isWindowPickClick else { return }
         let loc = clampedPoint(convert(event.locationInWindow, from: nil))
 
         if isWindowSelectionActive || isWindowPickClick {
@@ -461,8 +536,9 @@ final class AreaSelectionNSView: NSView {
         if isWindowSelectionActive {
             let next = windowUnderCursor(at: loc)
             let same = next?.windowID == hoveredWindow?.windowID
+            let crossedPalette = (currentPoint.map(isOverPalette) ?? false) != isOverPalette(loc)
             currentPoint = loc
-            guard !same else { return }
+            guard !same || crossedPalette else { return }
             hoveredWindow = next
             syncLayers()
             return
@@ -564,7 +640,13 @@ final class AreaSelectionNSView: NSView {
         var borderColor = CGColor(red: 0.2, green: 0.6, blue: 1.0, alpha: 1)
         var borderWidth: CGFloat = 2
 
-        if isWindowSelectionActive, let hovered = hoveredWindow {
+        if let host = paletteView, host.isHidden != isDragging {
+            host.isHidden = isDragging
+            window?.invalidateCursorRects(for: self)
+        }
+        if !isDragging && currentPoint.map(isOverPalette) == true {
+            // Не подсвечивать окно под кнопками панели.
+        } else if isWindowSelectionActive, let hovered = hoveredWindow {
             let rect = ScreenCoordinateSpace.screenLocalRect(
                 fromQuartzFrame: hovered.frame,
                 screenFrame: screen.frame
@@ -635,7 +717,7 @@ final class AreaSelectionNSView: NSView {
                 crosshairPoint: crosshairPoint,
                 loupePoint: loupePoint,
                 loupeImage: loupeImage,
-                tipText: tipText(),
+                tipText: paletteView == nil ? tipText() : "",
                 scale: scale,
                 topSafeInset: topSafeInset
             )

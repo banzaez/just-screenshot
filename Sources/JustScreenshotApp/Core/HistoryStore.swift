@@ -19,6 +19,7 @@ public struct HistoryEntry: Identifiable, Codable, Hashable, Sendable {
     public let kind: HistoryMediaKind
     public let duration: Double?
     public let externalFilePath: String?
+    let pointSize: CGSize?
 
     public init(
         id: UUID = UUID(),
@@ -27,7 +28,8 @@ public struct HistoryEntry: Identifiable, Codable, Hashable, Sendable {
         height: Int,
         kind: HistoryMediaKind = .image,
         duration: Double? = nil,
-        externalFilePath: String? = nil
+        externalFilePath: String? = nil,
+        pointSize: CGSize? = nil
     ) {
         self.id = id
         self.date = date
@@ -36,10 +38,11 @@ public struct HistoryEntry: Identifiable, Codable, Hashable, Sendable {
         self.kind = kind
         self.duration = duration
         self.externalFilePath = externalFilePath
+        self.pointSize = pointSize
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, date, width, height, kind, duration, externalFilePath
+        case id, date, width, height, kind, duration, externalFilePath, pointSize
     }
 
     public init(from decoder: Decoder) throws {
@@ -50,6 +53,7 @@ public struct HistoryEntry: Identifiable, Codable, Hashable, Sendable {
         self.height = try container.decode(Int.self, forKey: .height)
         self.kind = try container.decodeIfPresent(HistoryMediaKind.self, forKey: .kind) ?? .image
         self.duration = try container.decodeIfPresent(Double.self, forKey: .duration)
+        self.pointSize = try container.decodeIfPresent(CGSize.self, forKey: .pointSize)
         self.externalFilePath = try container.decodeIfPresent(String.self, forKey: .externalFilePath)
     }
 }
@@ -64,6 +68,7 @@ public final class HistoryStore {
 
     private struct PendingImageWrite {
         let token: UUID
+        let previous: HistoryEntry?
         let image: NSImage
         let cgImage: CGImage
         let preencodedPNG: Data?
@@ -77,8 +82,39 @@ public final class HistoryStore {
     @ObservationIgnored private let thumbnails = NSCache<NSUUID, NSImage>()
     @ObservationIgnored private var pendingImageWrites: [UUID: PendingImageWrite] = [:]
     @ObservationIgnored private var inFlightThumbnails: [UUID: Task<NSImage?, Never>] = [:]
-    @ObservationIgnored private var pendingDeletes: [UUID: (entry: HistoryEntry, index: Int, task: Task<Void, Never>)] = [:]
+    struct FileSnapshot: Sendable, Equatable {
+        let url: URL
+        let device: UInt64
+        let inode: UInt64
+        let modified: Date
+        let size: UInt64
+
+        init?(_ url: URL) {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  attrs[.type] as? FileAttributeType == .typeRegular,
+                  let device = attrs[.systemNumber] as? NSNumber,
+                  let inode = attrs[.systemFileNumber] as? NSNumber,
+                  let modified = attrs[.modificationDate] as? Date,
+                  let size = attrs[.size] as? NSNumber else { return nil }
+            self.url = url
+            self.device = device.uint64Value
+            self.inode = inode.uint64Value
+            self.modified = modified
+            self.size = size.uint64Value
+        }
+
+        var isCurrent: Bool { Self(url) == self }
+    }
+
+    private struct PendingDelete {
+        let entry: HistoryEntry
+        let index: Int
+        let files: [FileSnapshot]
+        let task: Task<Void, Never>
+    }
+    @ObservationIgnored private var pendingDeletes: [UUID: PendingDelete] = [:]
     @ObservationIgnored private var saveIndexTask: Task<Void, Never>?
+    @ObservationIgnored private let imageWriteQueue = DispatchQueue(label: "com.justscreenshot.history.images")
     @ObservationIgnored private let indexWriteQueue = DispatchQueue(label: "com.justscreenshot.history.index")
     @ObservationIgnored nonisolated(unsafe) private var terminateObserver: NSObjectProtocol?
 
@@ -129,7 +165,7 @@ public final class HistoryStore {
         do {
             let data = try Data(contentsOf: indexURL)
             let decoded = try JSONDecoder().decode([HistoryEntry].self, from: data)
-            entries = decoded.filter { fm.fileExists(atPath: fileURL(for: $0).path) }
+            entries = decoded.filter { shouldKeep($0) }
         } catch {
             AppLogger.history.error("Failed to load history index; backing up corrupt file: \(error.localizedDescription, privacy: .public)")
             let backupURL = indexURL.appendingPathExtension("corrupt")
@@ -139,11 +175,18 @@ public final class HistoryStore {
         }
     }
 
+    private func shouldKeep(_ entry: HistoryEntry) -> Bool {
+        let url = fileURL(for: entry)
+        if FileManager.default.fileExists(atPath: url.path) { return true }
+        // Отключённый том не означает, что видео удалено.
+        return entry.externalFilePath != nil && !FileManager.default.isReadableFile(atPath: url.deletingLastPathComponent().path)
+    }
+
     /// Перепроверяет наличие файлов на диске (пропускает записи с незавершённой фоновой записью PNG)
     public func pruneMissingFiles() {
         let valid = entries.filter { entry in
             if pendingImageWrites[entry.id] != nil { return true }
-            return FileManager.default.fileExists(atPath: fileURL(for: entry).path)
+            return shouldKeep(entry)
         }
         if valid.count != entries.count {
             entries = valid
@@ -173,12 +216,14 @@ public final class HistoryStore {
             pendingImageWrites.removeAll()
             for (id, pending) in pendingSnapshot {
                 pending.task.cancel()
-                if let data = pending.preencodedPNG ?? ImageExporter.pngData(from: pending.cgImage) {
-                    do {
-                        try data.write(to: pending.url, options: .atomic)
-                    } catch {
-                        AppLogger.history.error("Failed to flush pending PNG \(id.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                do {
+                    guard let data = pending.preencodedPNG ?? ImageExporter.pngData(from: pending.cgImage) else {
+                        throw CocoaError(.fileWriteUnknown)
                     }
+                    try imageWriteQueue.sync { try data.write(to: pending.url, options: .atomic) }
+                } catch {
+                    AppLogger.history.error("Failed to flush pending PNG \(id.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    restoreAfterWriteFailure(id: id, pending: pending)
                 }
             }
         }
@@ -192,7 +237,7 @@ public final class HistoryStore {
             pendingDeletes.removeAll()
             for (id, pending) in deletesSnapshot {
                 pending.task.cancel()
-                commitDelete(entry: pending.entry, id: id)
+                commitDelete(entry: pending.entry, id: id, files: pending.files)
             }
         }
     }
@@ -219,9 +264,10 @@ public final class HistoryStore {
         let entry = HistoryEntry(
             id: id,
             date: Date(),
-            width: max(1, Int(image.size.width)),
-            height: max(1, Int(image.size.height)),
-            kind: .image
+            width: cgImage.width,
+            height: cgImage.height,
+            kind: .image,
+            pointSize: image.size
         )
         let url = fileURL(for: entry)
 
@@ -230,27 +276,36 @@ public final class HistoryStore {
         let cost = max(1, Int(thumb.size.width * thumb.size.height * 4))
         thumbnails.setObject(thumb, forKey: id as NSUUID, cost: cost)
 
-        pendingImageWrites[id]?.task.cancel()
+        let previous: HistoryEntry?
+        if let pending = pendingImageWrites[id] {
+            pending.task.cancel()
+            previous = pending.previous
+        } else {
+            previous = entries.first { $0.id == id }
+        }
+        let queue = imageWriteQueue
         let writeToken = UUID()
         let writeTask = Task.detached(priority: .utility) { [weak self] in
-            defer {
-                Task { @MainActor [weak self] in
-                    if self?.pendingImageWrites[id]?.token == writeToken {
-                        self?.pendingImageWrites.removeValue(forKey: id)
-                    }
-                }
-            }
             guard !Task.isCancelled else { return }
-            let data = preencodedPNG ?? ImageExporter.pngData(from: cgImage)
-            guard !Task.isCancelled, let data else { return }
             do {
-                try data.write(to: url, options: .atomic)
+                guard let data = preencodedPNG ?? ImageExporter.pngData(from: cgImage) else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                try queue.sync {
+                    try Task.checkCancellation()
+                    try data.write(to: url, options: .atomic)
+                }
+                await self?.completeWrite(id: id, token: writeToken, success: true)
+            } catch is CancellationError {
+                return
             } catch {
                 AppLogger.history.error("Failed to write history PNG \(id.uuidString, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                await self?.completeWrite(id: id, token: writeToken, success: false)
             }
         }
         pendingImageWrites[id] = PendingImageWrite(
             token: writeToken,
+            previous: previous,
             image: image,
             cgImage: cgImage,
             preencodedPNG: preencodedPNG,
@@ -262,12 +317,28 @@ public final class HistoryStore {
         return entry
     }
 
+    private func completeWrite(id: UUID, token: UUID, success: Bool) {
+        guard let pending = pendingImageWrites[id], pending.token == token else { return }
+        pendingImageWrites.removeValue(forKey: id)
+        if !success {
+            restoreAfterWriteFailure(id: id, pending: pending)
+            saveIndex()
+        }
+    }
+
+    private func restoreAfterWriteFailure(id: UUID, pending: PendingImageWrite) {
+        thumbnails.removeObject(forKey: id as NSUUID)
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        if let previous = pending.previous, FileManager.default.fileExists(atPath: pending.url.path) {
+            entries[index] = previous
+        } else {
+            entries.remove(at: index)
+        }
+    }
+
     /// Обновляет существующую запись изображения на месте (без создания дубликата в истории)
     @discardableResult
     public func updateImage(_ image: NSImage, for id: UUID, preencodedPNG: Data? = nil) -> HistoryEntry? {
-        guard entries.contains(where: { $0.id == id }) else {
-            return add(image, id: id, preencodedPNG: preencodedPNG)
-        }
         return add(image, id: id, preencodedPNG: preencodedPNG)
     }
 
@@ -293,6 +364,11 @@ public final class HistoryStore {
         id: UUID = UUID()
     ) -> HistoryEntry {
         let standardizedPath = url.standardizedFileURL.path
+        for (oldID, pending) in pendingDeletes where pending.entry.externalFilePath == standardizedPath {
+            pending.task.cancel()
+            pendingDeletes.removeValue(forKey: oldID)
+            thumbnails.removeObject(forKey: oldID as NSUUID)
+        }
         if let existing = entries.first(where: { fileURL(for: $0).standardizedFileURL.path == standardizedPath }) {
             thumbnails.removeObject(forKey: existing.id as NSUUID)
             entries.removeAll { $0.id == existing.id }
@@ -312,6 +388,7 @@ public final class HistoryStore {
     }
 
     private func insertAndTrim(_ entry: HistoryEntry) {
+        pendingDeletes.removeValue(forKey: entry.id)?.task.cancel()
         entries.removeAll { $0.id == entry.id }
         entries.insert(entry, at: 0)
 
@@ -332,7 +409,7 @@ public final class HistoryStore {
             return pending.image
         }
         guard let img = NSImage(contentsOf: fileURL(for: entry)) else { return nil }
-        img.size = NSSize(width: entry.width, height: entry.height)
+        img.size = entry.pointSize ?? NSSize(width: entry.width, height: entry.height)
         return img
     }
 
@@ -343,7 +420,7 @@ public final class HistoryStore {
             return pending.image
         }
         let url = fileURL(for: entry)
-        let targetSize = NSSize(width: entry.width, height: entry.height)
+        let targetSize = entry.pointSize ?? NSSize(width: entry.width, height: entry.height)
         let cgImage = await Task.detached(priority: .userInitiated) {
             guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil as CGImage? }
             return CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
@@ -522,9 +599,10 @@ public final class HistoryStore {
             try? await Task.sleep(nanoseconds: nanos)
             guard !Task.isCancelled, let self else { return }
             guard let pending = self.pendingDeletes.removeValue(forKey: id) else { return }
-            self.commitDelete(entry: pending.entry, id: id)
+            self.commitDelete(entry: pending.entry, id: id, files: pending.files)
         }
-        pendingDeletes[id] = (entry: entry, index: idx, task: task)
+        let files = entry.externalFilePath == nil ? [] : externalFilesForEntry(entry).compactMap(FileSnapshot.init)
+        pendingDeletes[id] = PendingDelete(entry: entry, index: idx, files: files, task: task)
     }
 
     /// Отменяет отложенное удаление и возвращает запись на прежнюю позицию
@@ -544,7 +622,7 @@ public final class HistoryStore {
     public func delete(id: UUID) {
         if let pending = pendingDeletes.removeValue(forKey: id) {
             pending.task.cancel()
-            commitDelete(entry: pending.entry, id: id)
+            commitDelete(entry: pending.entry, id: id, files: pending.files)
             return
         }
 
@@ -565,7 +643,7 @@ public final class HistoryStore {
         }
     }
 
-    private func commitDelete(entry: HistoryEntry, id: UUID) {
+    private func commitDelete(entry: HistoryEntry, id: UUID, files: [FileSnapshot]? = nil) {
         pendingImageWrites.removeValue(forKey: id)?.task.cancel()
         inFlightThumbnails.removeValue(forKey: id)?.cancel()
         thumbnails.removeObject(forKey: id as NSUUID)
@@ -573,7 +651,8 @@ public final class HistoryStore {
         if entry.externalFilePath == nil {
             Self.trashURLsInBackground([fileURL(for: entry)])
         } else {
-            Self.trashURLsInBackground(externalFilesForEntry(entry))
+            let urls = externalFilesForEntry(entry)
+            Self.trashURLsInBackground(urls, snapshots: files)
         }
         saveIndex()
     }
@@ -596,6 +675,9 @@ public final class HistoryStore {
 
     /// Очистка истории: внутренние PNG удаляются, а внешние видеозаписи пользователя на диске НЕ затрагиваются
     public func clear() {
+        let hidden = pendingDeletes.values.map(\.entry)
+        for pending in pendingDeletes.values { pending.task.cancel() }
+        pendingDeletes.removeAll()
         for (_, pending) in pendingImageWrites {
             pending.task.cancel()
         }
@@ -605,7 +687,7 @@ public final class HistoryStore {
         }
         inFlightThumbnails.removeAll()
 
-        let internalURLs = entries
+        let internalURLs = (entries + hidden)
             .filter { $0.externalFilePath == nil }
             .map { fileURL(for: $0) }
         Self.removeURLsInBackground(internalURLs)
@@ -637,11 +719,14 @@ public final class HistoryStore {
         }
     }
 
-    private nonisolated static func trashURLsInBackground(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
+    private nonisolated static func trashURLsInBackground(_ urls: [URL], snapshots: [FileSnapshot]? = nil) {
+        let files = snapshots ?? urls.compactMap(FileSnapshot.init)
+        guard let primary = files.first, primary.url == urls.first else { return }
         Task.detached(priority: .utility) {
             let fm = FileManager.default
-            for url in urls where fm.fileExists(atPath: url.path) {
+            guard primary.isCurrent else { return }
+            for file in files where file.isCurrent {
+                let url = file.url
                 do {
                     try fm.trashItem(at: url, resultingItemURL: nil)
                 } catch {

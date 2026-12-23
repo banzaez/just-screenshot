@@ -69,7 +69,8 @@ func writeSyntheticMP4(
     width: Int = 160,
     height: Int = 120,
     fps: Int = 15,
-    durationSeconds: Double = 1.0
+    durationSeconds: Double = 1.0,
+    simulateStopFailure: Bool = false
 ) async throws {
     if FileManager.default.fileExists(atPath: url.path) {
         try FileManager.default.removeItem(at: url)
@@ -142,6 +143,11 @@ func writeSyntheticMP4(
         adaptor.append(pb, withPresentationTime: pts)
     }
 
+    if simulateStopFailure {
+        let session = ScreenRecorderService.RecordingSession(writer: writer, url: url, frameCount: totalFrames)
+        _ = try await session.finish { throw CocoaError(.fileReadUnknown) }
+        return
+    }
     input.markAsFinished()
     nonisolated(unsafe) let finishingWriter = writer
     try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in

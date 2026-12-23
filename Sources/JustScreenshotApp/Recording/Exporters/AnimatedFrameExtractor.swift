@@ -80,7 +80,7 @@ enum AnimatedFrameExtractor {
                 naturalSize: naturalSize,
                 preferredTransform: preferredTransform
             )
-            blurMask = VideoAnnotationBurnIn.makeBlurMask(annotations: plan.burnIn, frameSize: displaySize)
+            blurMask = try VideoAnnotationBurnIn.makeBlurMask(annotations: plan.burnIn, frameSize: displaySize)
             let blurBounds = VideoAnnotationBurnIn.blurBounds(for: plan.burnIn, frameSize: displaySize)
 
             let orientTransform = VideoAnnotationBurnIn.orientingTransform(
@@ -142,7 +142,7 @@ enum AnimatedFrameExtractor {
                                 options: options,
                                 maxDimension: maxDimension
                             )
-                            guard let cgImage = VideoAnnotationBurnIn.renderCGImage(processed) else { return }
+                            guard let cgImage = VideoAnnotationBurnIn.renderCGImage(processed) else { throw VideoExportError.exportFailed("Could not render video frame.") }
                             if !hasDynamicPerFrameOverlays {
                                 lastRenderedBuffer = pixelBuffer
                                 lastRenderedCGImage = cgImage
@@ -179,6 +179,11 @@ enum AnimatedFrameExtractor {
                             try emitHeldBuffer(pixelBuffer, at: nextSampleTime)
                             nextSampleTime += plan.sourceSampleInterval
                         }
+                    }
+
+                    try Task.checkCancellation()
+                    guard reader.status == .completed else {
+                        throw reader.error ?? VideoExportError.exportFailed("Video decoding stopped unexpectedly.")
                     }
 
                     // VFR tail hold до конца обрезанного диапазона
@@ -237,7 +242,7 @@ enum AnimatedFrameExtractor {
                     let rawCGImage = try result.image
                     let ci = CIImage(cgImage: rawCGImage)
                     if cachedFallbackMask == nil && !plan.burnIn.isEmpty {
-                        cachedFallbackMask = VideoAnnotationBurnIn.makeBlurMask(
+                        cachedFallbackMask = try VideoAnnotationBurnIn.makeBlurMask(
                             annotations: plan.burnIn,
                             frameSize: ci.extent.size
                         )
@@ -258,7 +263,7 @@ enum AnimatedFrameExtractor {
                         options: options,
                         maxDimension: maxDimension
                     )
-                    guard let cgImage = VideoAnnotationBurnIn.renderCGImage(processed) else { return }
+                    guard let cgImage = VideoAnnotationBurnIn.renderCGImage(processed) else { throw VideoExportError.exportFailed("Could not render video frame.") }
                     decodedFrames += 1
                     try onFrame(cgImage, decodedFrames)
                 }

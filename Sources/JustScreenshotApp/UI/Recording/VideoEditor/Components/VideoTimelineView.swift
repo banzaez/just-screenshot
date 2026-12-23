@@ -30,13 +30,13 @@ public struct VideoTimelineView: View {
                     Text(L("video_editor.trim_in", formatTime(model.trimStart)))
                         .font(.system(size: 11, design: .monospaced))
                 }
-                .foregroundColor(.yellow)
+                .foregroundColor(StudioStyle.highlight)
 
                 Spacer()
 
                 Text(formatTime(model.currentTime))
                     .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .foregroundColor(.white)
+                    .foregroundColor(.primary)
 
                 Spacer()
 
@@ -46,7 +46,7 @@ public struct VideoTimelineView: View {
                     Image(systemName: "arrow.left.to.line")
                         .font(.system(size: 10))
                 }
-                .foregroundColor(.yellow)
+                .foregroundColor(StudioStyle.highlight)
             }
             .padding(.horizontal, 4)
 
@@ -101,7 +101,7 @@ public struct VideoTimelineView: View {
 
                     // Подсветка активного диапазона (Trim In ... Trim Out)
                     Rectangle()
-                        .stroke(Color.yellow, lineWidth: 2)
+                        .stroke(StudioStyle.highlight, lineWidth: 2)
                         .frame(width: max(0, endX - startX), height: height)
                         .offset(x: startX)
 
@@ -236,7 +236,7 @@ public struct VideoTimelineView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(Color.black.opacity(0.25))
+        .background(StudioStyle.inset)
     }
 }
 
@@ -248,12 +248,12 @@ private struct TrimHandleView: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 3)
-                .fill(Color.yellow)
+                .fill(StudioStyle.highlight)
                 .frame(width: 16, height: 52)
 
             Image(systemName: isStart ? "chevron.right" : "chevron.left")
                 .font(.system(size: 9, weight: .bold))
-                .foregroundColor(.black)
+                .foregroundColor(StudioStyle.inset)
         }
         .shadow(color: .black.opacity(0.4), radius: 3)
         .onHover { inside in

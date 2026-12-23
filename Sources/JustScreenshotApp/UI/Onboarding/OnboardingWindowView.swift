@@ -17,8 +17,10 @@ public struct OnboardingWindowView: View {
             VStack(spacing: 18) {
                 HStack(spacing: 10) {
                     Image(systemName: "camera.viewfinder")
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .font(.system(size: 23, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 46, height: 46)
+                        .background(StudioStyle.action, in: RoundedRectangle(cornerRadius: 13))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L("onboarding.title"))
                             .font(.title2.weight(.bold))
@@ -35,12 +37,10 @@ public struct OnboardingWindowView: View {
                             PermissionsStatusCard()
                         } else {
                             GlassCard {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    hotkeyRow(icon: "crop", title: L("settings.hotkeys.area_title"), shortcut: settings.shortcutArea?.displayString ?? "—")
-                                    GlassDivider()
-                                    hotkeyRow(icon: "macwindow", title: L("settings.hotkeys.window_title"), shortcut: settings.shortcutWindow?.displayString ?? "—")
-                                    GlassDivider()
-                                    hotkeyRow(icon: "record.circle.fill", title: L("settings.hotkeys.record_title"), shortcut: settings.shortcutRecording?.displayString ?? "—")
+                                VStack(alignment: .leading, spacing: 16) {
+                                    hotkeyRow(icon: "camera.viewfinder", title: L("palette.title"),
+                                              shortcut: settings.captureShortcut.displayString)
+                                    Text(L("palette.intro")).foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -51,8 +51,8 @@ public struct OnboardingWindowView: View {
 
                 HStack {
                     HStack(spacing: 6) {
-                        Circle().fill(step == 0 ? Color.accentColor : Color.secondary.opacity(0.35)).frame(width: 7, height: 7)
-                        Circle().fill(step == 1 ? Color.accentColor : Color.secondary.opacity(0.35)).frame(width: 7, height: 7)
+                        Circle().fill(step == 0 ? StudioStyle.accent : Color.secondary.opacity(0.35)).frame(width: 7, height: 7)
+                        Circle().fill(step == 1 ? StudioStyle.accent : Color.secondary.opacity(0.35)).frame(width: 7, height: 7)
                     }
 
                     Spacer()
@@ -76,7 +76,7 @@ public struct OnboardingWindowView: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 18)
                             .padding(.vertical, 8)
-                            .background(Color.accentColor, in: Capsule())
+                            .background(StudioStyle.action, in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -90,7 +90,7 @@ public struct OnboardingWindowView: View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(StudioStyle.highlight)
                 .frame(width: 24)
             Text(title)
                 .font(.system(size: 13, weight: .medium))

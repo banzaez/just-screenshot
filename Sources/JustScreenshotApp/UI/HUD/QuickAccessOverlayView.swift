@@ -81,7 +81,7 @@ public struct QuickAccessOverlayView: View {
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .strokeBorder(
-                                isThumbnailHovered ? Color.accentColor.opacity(0.85) : Color.white.opacity(0.22),
+                                isThumbnailHovered ? StudioStyle.highlight : Color.primary.opacity(0.13),
                                 lineWidth: isThumbnailHovered ? 1.5 : 1
                             )
                     )
@@ -153,10 +153,14 @@ public struct QuickAccessOverlayView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 6) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(L("hud.screenshot"))
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
+                        Button(action: onAnnotate) {
+                            Label(L("history.edit"), systemImage: "pencil.line")
+                                .foregroundStyle(StudioStyle.highlight)
+                                .font(.system(size: 13, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .buttonStyle(.plain)
+                        .help(L("hud.editor"))
                         Text(pixelDimensionsText)
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
                             .foregroundStyle(.secondary)
@@ -182,9 +186,6 @@ public struct QuickAccessOverlayView: View {
                             .help(qr)
                         }
                     }
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: onAnnotate)
-
                     Spacer(minLength: 4)
 
                     HStack(spacing: 5) {
@@ -206,17 +207,11 @@ public struct QuickAccessOverlayView: View {
 
                 Spacer(minLength: 0)
 
-                HStack(spacing: 6) {
-                    HUDActionIconButton(
-                        icon: "pencil.and.outline",
-                        style: .primary,
-                        tooltip: L("hud.editor"),
-                        action: onAnnotate
-                    )
-
+                HStack(spacing: 4) {
                     HUDActionIconButton(
                         icon: justCopied ? "checkmark" : "doc.on.doc",
-                        style: justCopied ? .success : .secondary,
+                        style: justCopied ? .success : .primary,
+                        title: L("editor.copy"),
                         tooltip: L("editor.copy")
                     ) {
                         onCopy()
@@ -268,25 +263,7 @@ public struct QuickAccessOverlayView: View {
         }
         .padding(12)
         .frame(width: HUDStackManager.width, height: HUDStackManager.height)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: Color.white.opacity(0.38), location: 0.0),
-                                    .init(color: Color.white.opacity(0.12), location: 0.4),
-                                    .init(color: Color.white.opacity(0.04), location: 1.0)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1
-                        )
-                )
-        )
+        .background(StudioStyle.FloatingPanel(shape: RoundedRectangle(cornerRadius: 18, style: .continuous)))
         .onHover(perform: onHover)
         .onDisappear {
             feedbackTask?.cancel()
@@ -357,16 +334,16 @@ private struct HUDHeaderCircleButton: View {
 
     private var foregroundColor: Color {
         if isDestructive {
-            return isHovered ? .white : .red
+            return isHovered ? .white : .secondary
         }
         return isHovered ? .primary : .secondary
     }
 
     private var backgroundColor: Color {
         if isDestructive {
-            return isHovered ? Color.red.opacity(0.85) : Color.red.opacity(0.14)
+            return isHovered ? Color.red.opacity(0.85) : Color.clear
         }
-        return isHovered ? Color.primary.opacity(0.18) : Color.primary.opacity(0.09)
+        return isHovered ? Color.primary.opacity(0.18) : Color.clear
     }
 }
 
@@ -379,6 +356,7 @@ private struct HUDActionIconButton: View {
 
     let icon: String
     let style: Style
+    var title: String? = nil
     let tooltip: String
     let action: () -> Void
 
@@ -386,9 +364,19 @@ private struct HUDActionIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
-                .frame(width: 34, height: 32)
+            HStack(spacing: 4) {
+                if let title {
+                    ViewThatFits(in: .horizontal) {
+                        Label(title, systemImage: icon).fixedSize()
+                        Text(title).lineLimit(1).minimumScaleFactor(0.85)
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .padding(.horizontal, 7)
+                } else {
+                    Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+                }
+            }
+                .frame(width: title == nil ? 32 : 90, height: 32)
                 .foregroundStyle(foregroundColor)
                 .background(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -418,7 +406,7 @@ private struct HUDActionIconButton: View {
     private var backgroundColor: Color {
         switch style {
         case .primary:
-            return isHovered ? Color.accentColor.opacity(0.88) : Color.accentColor
+            return isHovered ? StudioStyle.accent.opacity(0.90) : StudioStyle.accent
         case .success:
             return Color.green
         case .secondary:
@@ -431,7 +419,7 @@ private struct HUDActionIconButton: View {
         case .primary, .success:
             return Color.white.opacity(0.2)
         case .secondary:
-            return Color.primary.opacity(isHovered ? 0.22 : 0.1)
+            return Color.primary.opacity(isHovered ? 0.22 : 0.03)
         }
     }
 }

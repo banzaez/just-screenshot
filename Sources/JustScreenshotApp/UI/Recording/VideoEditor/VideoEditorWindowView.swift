@@ -182,7 +182,7 @@ public struct VideoEditorWindowView: View {
                         } label: {
                             Image(systemName: model.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                                 .font(.system(size: 32))
-                                .foregroundColor(.white)
+                                .foregroundColor(StudioStyle.highlight)
                         }
                         .buttonStyle(.plain)
                         .keyboardShortcut(.space, modifiers: [])
@@ -228,7 +228,7 @@ public struct VideoEditorWindowView: View {
                                 } label: {
                                     Image(systemName: "arrow.counterclockwise")
                                         .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(.yellow)
+                                        .foregroundStyle(StudioStyle.highlight)
                                 }
                                 .buttonStyle(.plain)
                                 .help(L("video_editor.reset_trim"))
@@ -272,7 +272,7 @@ public struct VideoEditorWindowView: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.vertical, 10)
-                    .background(.ultraThinMaterial)
+                    .background(StudioStyle.panel)
                 }
                 .zIndex(1)
             }

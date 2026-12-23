@@ -41,7 +41,7 @@ public struct VideoEditorToolbarView: View {
 
     public var body: some View {
         toolbarContent
-            .background(.ultraThinMaterial)
+            .background(StudioStyle.panel)
             .overlay(Divider(), alignment: .bottom)
     }
 
@@ -57,6 +57,20 @@ public struct VideoEditorToolbarView: View {
             Spacer()
                 .frame(width: 68)
 
+            ViewThatFits(in: .horizontal) {
+                editingTools(spacing: 8)
+                editingTools(spacing: 4)
+                editingTools(spacing: 4, compact: true)
+            }
+            Spacer(minLength: 8)
+            outputActions
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    private func editingTools(spacing: CGFloat, compact: Bool = false) -> some View {
+        HStack(spacing: spacing) {
             // Обрезка кадра (Crop)
             Button {
                 model.isCropping.toggle()
@@ -64,17 +78,19 @@ public struct VideoEditorToolbarView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "crop")
                         .font(.system(size: 12, weight: .semibold))
-                    Text(L("video_editor.crop"))
-                        .font(.system(size: 11, weight: .semibold))
-                        .lineLimit(1)
-                        .fixedSize()
+                    if !compact {
+                        Text(L("video_editor.crop"))
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 30)
                 .foregroundStyle(model.isCropping ? Color.white : Color.primary)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(model.isCropping ? Color.accentColor : Color.white.opacity(0.08))
+                        .fill(model.isCropping ? StudioStyle.accent : StudioStyle.field)
                 )
             }
             .buttonStyle(.plain)
@@ -143,11 +159,12 @@ public struct VideoEditorToolbarView: View {
                         .frame(height: 30)
                 }
                 .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
                 .fixedSize()
             }
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(model.hasBlurAnnotations ? Color.indigo.opacity(0.85) : Color.white.opacity(0.08))
+                    .fill(model.hasBlurAnnotations ? StudioStyle.accent : StudioStyle.field)
             )
             .fixedSize()
             .help(L("video_editor.blur_help"))
@@ -238,11 +255,12 @@ public struct VideoEditorToolbarView: View {
                         .frame(height: 30)
                 }
                 .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
                 .fixedSize()
             }
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(model.isSmartZoomEnabled ? Color.blue : Color.white.opacity(0.08))
+                    .fill(model.isSmartZoomEnabled ? StudioStyle.accent : StudioStyle.field)
             )
             .fixedSize()
             .help(L("video_editor.smart_zoom_help"))
@@ -340,11 +358,12 @@ public struct VideoEditorToolbarView: View {
                         .frame(height: 30)
                 }
                 .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
                 .fixedSize()
             }
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill((model.isKeystrokesEnabled || model.isTypingHighlightEnabled) ? Color.teal.opacity(0.85) : Color.white.opacity(0.08))
+                    .fill((model.isKeystrokesEnabled || model.isTypingHighlightEnabled) ? StudioStyle.accent : StudioStyle.field)
             )
             .fixedSize()
             .help(L("video_editor.keystrokes_help"))
@@ -357,17 +376,19 @@ public struct VideoEditorToolbarView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "cursorarrow.rays")
                         .font(.system(size: 12, weight: .semibold))
-                    Text(L("video_editor.clicks"))
-                        .font(.system(size: 11, weight: .semibold))
-                        .lineLimit(1)
-                        .fixedSize()
+                    if !compact {
+                        Text(L("video_editor.clicks"))
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 30)
                 .foregroundStyle(model.isClickHighlightsEnabled ? Color.white : Color.primary)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(model.isClickHighlightsEnabled ? Color.cyan.opacity(0.8) : Color.white.opacity(0.08))
+                        .fill(model.isClickHighlightsEnabled ? StudioStyle.accent : StudioStyle.field)
                 )
             }
             .buttonStyle(.plain)
@@ -407,127 +428,88 @@ public struct VideoEditorToolbarView: View {
                 .foregroundStyle(abs(model.playbackRate - 1.0) > 0.01 ? Color.white : Color.primary)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(abs(model.playbackRate - 1.0) > 0.01 ? Color.accentColor.opacity(0.8) : Color.white.opacity(0.08))
+                        .fill(abs(model.playbackRate - 1.0) > 0.01 ? StudioStyle.accent : StudioStyle.field)
                 )
             }
             .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
             .fixedSize()
             .help(L("video_editor.speed_10"))
+        }
+        .fixedSize()
+    }
 
-            Spacer(minLength: 16)
-
-            // Группа управления, копирования и экспорта (Удалить | Копировать, WebP, GIF, Сохранить MP4)
-            HStack(spacing: 8) {
-                if let onDelete {
-                    Button(action: onDelete) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 12, weight: .semibold))
-                            .frame(width: 34, height: 30)
-                            .foregroundStyle(.red)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(Color.red.opacity(0.14))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                            .strokeBorder(Color.red.opacity(0.25), lineWidth: 0.8)
-                                    )
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .fixedSize()
-                    .help(L("history.delete_button"))
-                    .accessibilityLabel(L("history.delete_button"))
-
-                    Divider()
-                        .frame(height: 18)
-                }
-
-                // Копировать видеофайл (с учетом правок) в буфер обмена
-                Button(action: onCopy) {
-                    Image(systemName: justCopied ? "checkmark" : "doc.on.doc")
+    private var outputActions: some View {
+        HStack(spacing: 8) {
+            if let onDelete {
+                Button(action: onDelete) {
+                    Image(systemName: "trash")
                         .font(.system(size: 12, weight: .semibold))
                         .frame(width: 34, height: 30)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.red)
                         .background(
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(justCopied ? Color.green : Color.white.opacity(0.1))
+                                .fill(Color.red.opacity(0.08))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(Color.red.opacity(0.12), lineWidth: 0.8)
+                                )
                         )
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
-                .help(L("editor.copy"))
-                .accessibilityLabel(L("editor.copy"))
+                .help(L("history.delete_button"))
+                .accessibilityLabel(L("history.delete_button"))
 
-                Button(action: onExportWebP) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "sparkles.tv")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("WebP")
-                            .font(.system(size: 11, weight: .bold))
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 30)
-                    .foregroundStyle(.white)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color(red: 0.1, green: 0.65, blue: 0.6))
-                    )
-                }
-                .buttonStyle(.plain)
-                .fixedSize()
-                .help(L("video_editor.export_webp_help"))
-                .accessibilityLabel(L("video_editor.export_webp_help"))
-
-                Button(action: onExportGIF) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "photo.stack")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("GIF")
-                            .font(.system(size: 11, weight: .bold))
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 30)
-                    .foregroundStyle(.white)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.purple.opacity(0.85))
-                    )
-                }
-                .buttonStyle(.plain)
-                .fixedSize()
-                .help(L("video_editor.export_gif_help"))
-                .accessibilityLabel(L("video_editor.export_gif_help"))
-
-                Button(action: onExportMP4) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.down.to.line")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text(L("video_editor.save_mp4"))
-                            .font(.system(size: 12, weight: .semibold))
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(height: 30)
-                    .foregroundStyle(.white)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.accentColor)
-                    )
-                }
-                .buttonStyle(.plain)
-                .fixedSize()
-                .help(L("video_editor.save_mp4_help"))
-                .accessibilityLabel(L("video_editor.save_mp4_help"))
+                Divider()
+                    .frame(height: 18)
             }
+
+            // Копировать видеофайл (с учетом правок) в буфер обмена
+            Button(action: onCopy) {
+                Image(systemName: justCopied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 34, height: 30)
+                    .foregroundStyle(justCopied ? Color.white : Color.primary)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(justCopied ? Color.green : StudioStyle.field)
+                    )
+            }
+            .buttonStyle(.plain)
             .fixedSize()
+            .help(L("editor.copy"))
+            .accessibilityLabel(L("editor.copy"))
+
+            HStack(spacing: 0) {
+                Button(action: onExportMP4) {
+                    Label(L("video_editor.save_mp4"), systemImage: "arrow.down.to.line")
+                        .padding(.horizontal, 11)
+                        .frame(height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L("video_editor.save_mp4_help"))
+                Divider().frame(height: 18)
+                Menu {
+                    Button("MP4", action: onExportMP4)
+                    Button("GIF", action: onExportGIF)
+                    Button("WebP", action: onExportWebP)
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .help(L("video_editor.export_format"))
+                .accessibilityLabel(L("video_editor.export_format"))
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.white)
+            .background(StudioStyle.action, in: RoundedRectangle(cornerRadius: 8))
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .fixedSize()
     }
 
     private func scaleTitle(_ scale: SmartZoomScale) -> String {

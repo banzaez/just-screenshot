@@ -57,7 +57,10 @@ public struct EditorBottomBarView: View {
         HStack(spacing: 10) {
             backdropCapsule
             Spacer(minLength: 8)
-            actionsCapsule
+            ViewThatFits(in: .horizontal) {
+                actionsCapsule(labeled: true)
+                actionsCapsule(labeled: false)
+            }
         }
     }
     
@@ -67,7 +70,7 @@ public struct EditorBottomBarView: View {
         HStack(spacing: 6) {
             EditorActionIconButton(
                 icon: "rectangle.on.rectangle.angled",
-                style: showBackdrop ? .primary : .secondary,
+                style: showBackdrop ? .selected : .secondary,
                 tooltip: L("editor.backdrop")
             ) {
                 showBackdrop.toggle()
@@ -75,7 +78,7 @@ public struct EditorBottomBarView: View {
             
             EditorActionIconButton(
                 icon: "macwindow",
-                style: showWindowFrame ? .primary : .secondary,
+                style: showWindowFrame ? .selected : .secondary,
                 tooltip: L("editor.window_frame")
             ) {
                 showWindowFrame.toggle()
@@ -86,7 +89,7 @@ public struct EditorBottomBarView: View {
                     .frame(height: 18)
                     .padding(.horizontal, 2)
                 
-                HStack(spacing: 5) {
+                HStack(spacing: 8) {
                     ForEach(BackdropPreset.allCases) { preset in
                         Button {
                             backdropPreset = preset
@@ -96,21 +99,21 @@ public struct EditorBottomBarView: View {
                                 .frame(width: 18, height: 18)
                                 .overlay(
                                     Circle()
-                                        .strokeBorder(
-                                            Color.primary.opacity(backdropPreset == preset ? 0.95 : 0.2),
-                                            lineWidth: backdropPreset == preset ? 1.5 : 0.5
-                                        )
+                                        .strokeBorder(backdropPreset == preset ? StudioStyle.highlight : Color.primary.opacity(0.16),
+                                                      lineWidth: backdropPreset == preset ? 2 : 0.5)
+                                        .padding(backdropPreset == preset ? -3 : 0)
                                 )
                         }
                         .buttonStyle(.plain)
-        .help(preset.localizedTitle)
-        .accessibilityLabel(preset.localizedTitle)
+                        .help(preset.localizedTitle)
+                        .accessibilityLabel(preset.localizedTitle)
+                        .accessibilityAddTraits(backdropPreset == preset ? .isSelected : [])
                     }
                 }
                 
                 EditorActionIconButton(
                     icon: "slider.horizontal.3",
-                    style: showAdjustPopover ? .primary : .secondary,
+                    style: showAdjustPopover ? .selected : .secondary,
                     tooltip: L("editor.padding")
                 ) {
                     showAdjustPopover.toggle()
@@ -121,7 +124,7 @@ public struct EditorBottomBarView: View {
                 
                 EditorActionIconButton(
                     icon: "shadow",
-                    style: addShadow ? .primary : .secondary,
+                    style: addShadow ? .selected : .secondary,
                     tooltip: L("editor.shadow_help")
                 ) {
                     addShadow.toggle()
@@ -129,7 +132,6 @@ public struct EditorBottomBarView: View {
             }
         }
         .padding(5)
-        .background(capsuleBackground)
         .animation(.easeInOut(duration: 0.18), value: showBackdrop)
     }
     
@@ -190,7 +192,7 @@ public struct EditorBottomBarView: View {
     
     // MARK: - Actions
     
-    private var actionsCapsule: some View {
+    private func actionsCapsule(labeled: Bool) -> some View {
         HStack(spacing: 6) {
             // 1. Удалить (из истории и закрыть)
             EditorActionIconButton(
@@ -227,6 +229,7 @@ public struct EditorBottomBarView: View {
             EditorActionIconButton(
                 icon: justCopied ? "checkmark" : "doc.on.doc",
                 style: justCopied ? .success : .secondary,
+                title: labeled ? L("editor.copy") : nil,
                 tooltip: justCopied ? L("hud.copied") : L("editor.copy"),
                 action: onCopy
             )
@@ -236,6 +239,7 @@ public struct EditorBottomBarView: View {
             EditorActionIconButton(
                 icon: justSavedToHistory ? "checkmark.circle.fill" : "clock.arrow.circlepath",
                 style: justSavedToHistory ? .success : .secondary,
+                title: labeled ? L("editor.to_history") : nil,
                 tooltip: L("editor.save_history_help")
             ) {
                 onSaveToHistory()
@@ -256,24 +260,22 @@ public struct EditorBottomBarView: View {
             EditorActionIconButton(
                 icon: "arrow.down.to.line",
                 style: .primary,
+                title: labeled ? L("hud.save_as") : nil,
                 tooltip: L("editor.export_help"),
                 action: onSave
             )
             .keyboardShortcut("e", modifiers: [.command])
         }
         .padding(5)
-        .background(capsuleBackground)
     }
     
-    private var capsuleBackground: some View {
-        RoundedRectangle(cornerRadius: 11, style: .continuous)
-            .fill(Color.primary.opacity(0.05))
-    }
+
 }
 
 private struct EditorActionIconButton: View {
     enum Style {
         case primary
+        case selected
         case secondary
         case destructive
         case success
@@ -281,6 +283,7 @@ private struct EditorActionIconButton: View {
     
     let icon: String
     let style: Style
+    var title: String? = nil
     let tooltip: String
     let action: () -> Void
     
@@ -288,13 +291,18 @@ private struct EditorActionIconButton: View {
     
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
-                .frame(width: 36, height: 30)
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+                if let title {
+                    Text(title).font(.system(size: 12, weight: .medium)).fixedSize()
+                }
+            }
+                .padding(.horizontal, title == nil ? 0 : 10)
+                .frame(minWidth: 36, minHeight: 30)
                 .foregroundStyle(foregroundColor)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(backgroundColor)
+                        .fill(backgroundStyle)
                         .overlay(
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .strokeBorder(borderColor, lineWidth: 0.8)
@@ -303,6 +311,8 @@ private struct EditorActionIconButton: View {
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
+        .brightness(isHovered && style == .primary ? 0.06 : 0)
+        .accessibilityAddTraits(style == .selected ? .isSelected : [])
         .onHover { isHovered = $0 }
         .help(tooltip)
         .accessibilityLabel(tooltip)
@@ -312,34 +322,40 @@ private struct EditorActionIconButton: View {
         switch style {
         case .primary, .success:
             return .white
+        case .selected:
+            return StudioStyle.highlight
         case .destructive:
-            return isHovered ? .white : .red
+            return isHovered ? .white : .secondary
         case .secondary:
             return .primary.opacity(0.9)
         }
     }
     
-    private var backgroundColor: Color {
+    private var backgroundStyle: AnyShapeStyle {
         switch style {
         case .primary:
-            return isHovered ? Color.accentColor.opacity(0.9) : Color.accentColor
+            return AnyShapeStyle(StudioStyle.action)
+        case .selected:
+            return AnyShapeStyle(StudioStyle.selection)
         case .success:
-            return Color.green
+            return AnyShapeStyle(Color(red: 0.08, green: 0.5, blue: 0.33))
         case .destructive:
-            return isHovered ? Color.red.opacity(0.85) : Color.red.opacity(0.12)
+            return AnyShapeStyle(isHovered ? Color.red.opacity(0.85) : Color.clear)
         case .secondary:
-            return isHovered ? Color.primary.opacity(0.12) : Color.primary.opacity(0.05)
+            return AnyShapeStyle(isHovered ? Color.primary.opacity(0.12) : (title == nil ? Color.clear : StudioStyle.field))
         }
     }
-    
+
     private var borderColor: Color {
         switch style {
         case .primary, .success:
             return Color.white.opacity(0.18)
         case .destructive:
-            return Color.red.opacity(isHovered ? 0.4 : 0.2)
+            return .clear
+        case .selected:
+            return StudioStyle.highlight.opacity(0.2)
         case .secondary:
-            return Color.primary.opacity(isHovered ? 0.16 : 0.06)
+            return Color.primary.opacity(isHovered ? 0.16 : 0)
         }
     }
 }

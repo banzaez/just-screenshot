@@ -8,43 +8,6 @@ import Observation
 public final class AppSettings {
     public static let shared = AppSettings()
 
-    public enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
-        case area
-        case window
-        case recording
-        case repeatCapture
-        case ocr
-        case history
-
-        public var id: String { rawValue }
-
-        var primaryKey: String {
-            switch self {
-            case .area: return Keys.shortcutArea
-            case .window: return Keys.shortcutWindow
-            case .recording: return Keys.shortcutRecording
-            case .repeatCapture: return Keys.shortcutRepeat
-            case .ocr: return Keys.shortcutOCR
-            case .history: return Keys.shortcutHistory
-            }
-        }
-
-        var altKey: String {
-            primaryKey + "_alt"
-        }
-
-        var defaultPrimary: ShortcutKey? {
-            switch self {
-            case .area: return DefaultShortcuts.area
-            case .window: return DefaultShortcuts.window
-            case .recording: return DefaultShortcuts.recording
-            case .repeatCapture: return DefaultShortcuts.repeatCapture
-            case .ocr: return DefaultShortcuts.ocr
-            case .history: return nil
-            }
-        }
-    }
-
     private enum Keys {
         static let playSound = "settings_playSound"
         static let copyToClipboardOnCapture = "settings_copyToClipboardOnCapture"
@@ -53,12 +16,7 @@ public final class AppSettings {
         static let defaultExportFormat = "settings_defaultExportFormat"
         static let hasCompletedOnboarding = "settings_hasCompletedOnboarding"
         static let defaultSaveDirectory = "settings_defaultSaveDirectory"
-        static let shortcutArea = "settings_shortcut_area"
-        static let shortcutWindow = "settings_shortcut_window"
-        static let shortcutRecording = "settings_shortcut_recording"
-        static let shortcutRepeat = "settings_shortcut_repeat"
-        static let shortcutHistory = "settings_shortcut_history"
-        static let shortcutOCR = "settings_shortcut_ocr"
+        static let captureShortcut = "settings_captureShortcut"
         static let showFloatingBar = "settings_show_floating_bar"
         static let lastCapturedRect = "settings_last_captured_rect"
         static let recordingCountdown = "settings_recording_countdown"
@@ -165,59 +123,11 @@ public final class AppSettings {
         }
     }
 
-    // Горячие клавиши (Основной вариант + Альтернативный)
-    public var shortcutArea: ShortcutKey? {
-        didSet { savePrimaryShortcut(shortcutArea, key: ShortcutAction.area.primaryKey) }
-    }
-    public var shortcutAreaAlt: ShortcutKey? {
-        didSet { saveOptionalShortcut(shortcutAreaAlt, key: ShortcutAction.area.altKey) }
+    public var captureShortcut: ShortcutKey {
+        didSet { saveShortcut(captureShortcut, key: Keys.captureShortcut) }
     }
 
-    public var shortcutWindow: ShortcutKey? {
-        didSet { savePrimaryShortcut(shortcutWindow, key: ShortcutAction.window.primaryKey) }
-    }
-    public var shortcutWindowAlt: ShortcutKey? {
-        didSet { saveOptionalShortcut(shortcutWindowAlt, key: ShortcutAction.window.altKey) }
-    }
-
-    public var shortcutRecording: ShortcutKey? {
-        didSet { savePrimaryShortcut(shortcutRecording, key: ShortcutAction.recording.primaryKey) }
-    }
-    public var shortcutRecordingAlt: ShortcutKey? {
-        didSet { saveOptionalShortcut(shortcutRecordingAlt, key: ShortcutAction.recording.altKey) }
-    }
-
-    public var shortcutRepeat: ShortcutKey? {
-        didSet { savePrimaryShortcut(shortcutRepeat, key: ShortcutAction.repeatCapture.primaryKey) }
-    }
-    public var shortcutRepeatAlt: ShortcutKey? {
-        didSet { saveOptionalShortcut(shortcutRepeatAlt, key: ShortcutAction.repeatCapture.altKey) }
-    }
-
-    public var shortcutHistory: ShortcutKey? {
-        didSet { saveOptionalShortcut(shortcutHistory, key: ShortcutAction.history.primaryKey) }
-    }
-    public var shortcutHistoryAlt: ShortcutKey? {
-        didSet { saveOptionalShortcut(shortcutHistoryAlt, key: ShortcutAction.history.altKey) }
-    }
-
-    public var shortcutOCR: ShortcutKey? {
-        didSet { savePrimaryShortcut(shortcutOCR, key: ShortcutAction.ocr.primaryKey) }
-    }
-    public var shortcutOCRAlt: ShortcutKey? {
-        didSet { saveOptionalShortcut(shortcutOCRAlt, key: ShortcutAction.ocr.altKey) }
-    }
-
-    public struct DefaultShortcuts {
-        public static let defaultMod = UInt32(cmdKey | shiftKey)
-        public static let repeatMod = UInt32(cmdKey | optionKey)
-
-        public static let area = ShortcutKey(keyCode: UInt32(kVK_ANSI_5), keyChar: "5", modifiers: defaultMod)
-        public static let window = ShortcutKey(keyCode: UInt32(kVK_ANSI_4), keyChar: "4", modifiers: defaultMod)
-        public static let recording = ShortcutKey(keyCode: UInt32(kVK_ANSI_3), keyChar: "3", modifiers: defaultMod)
-        public static let repeatCapture = ShortcutKey(keyCode: UInt32(kVK_ANSI_5), keyChar: "5", modifiers: repeatMod)
-        public static let ocr = ShortcutKey(keyCode: UInt32(kVK_ANSI_6), keyChar: "6", modifiers: repeatMod)
-    }
+    public static let defaultCaptureShortcut = ShortcutKey(keyCode: UInt32(kVK_ANSI_2), keyChar: "2")
 
     internal init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -240,69 +150,11 @@ public final class AppSettings {
         let storedFPS = defaults.object(forKey: Keys.recordingFrameRate) as? Int ?? 60
         self.recordingFrameRate = Self.supportedRecordingFrameRates.contains(storedFPS) ? storedFPS : 60
 
-        self.shortcutArea = Self.loadPrimaryShortcut(key: ShortcutAction.area.primaryKey, defaultValue: DefaultShortcuts.area, defaults: defaults)
-        self.shortcutAreaAlt = Self.loadShortcut(key: ShortcutAction.area.altKey, defaults: defaults)
-
-        self.shortcutWindow = Self.loadPrimaryShortcut(key: ShortcutAction.window.primaryKey, defaultValue: DefaultShortcuts.window, defaults: defaults)
-        self.shortcutWindowAlt = Self.loadShortcut(key: ShortcutAction.window.altKey, defaults: defaults)
-
-        self.shortcutRecording = Self.loadPrimaryShortcut(key: ShortcutAction.recording.primaryKey, defaultValue: DefaultShortcuts.recording, defaults: defaults)
-        self.shortcutRecordingAlt = Self.loadShortcut(key: ShortcutAction.recording.altKey, defaults: defaults)
-
-        self.shortcutRepeat = Self.loadPrimaryShortcut(key: ShortcutAction.repeatCapture.primaryKey, defaultValue: DefaultShortcuts.repeatCapture, defaults: defaults)
-        self.shortcutRepeatAlt = Self.loadShortcut(key: ShortcutAction.repeatCapture.altKey, defaults: defaults)
-
-        self.shortcutHistory = Self.loadShortcut(key: ShortcutAction.history.primaryKey, defaults: defaults)
-        self.shortcutHistoryAlt = Self.loadShortcut(key: ShortcutAction.history.altKey, defaults: defaults)
-
-        self.shortcutOCR = Self.loadPrimaryShortcut(key: ShortcutAction.ocr.primaryKey, defaultValue: DefaultShortcuts.ocr, defaults: defaults)
-        self.shortcutOCRAlt = Self.loadShortcut(key: ShortcutAction.ocr.altKey, defaults: defaults)
-    }
-
-    public func shortcutPair(for action: ShortcutAction) -> (primary: ShortcutKey?, alternate: ShortcutKey?) {
-        switch action {
-        case .area: return (shortcutArea, shortcutAreaAlt)
-        case .window: return (shortcutWindow, shortcutWindowAlt)
-        case .recording: return (shortcutRecording, shortcutRecordingAlt)
-        case .repeatCapture: return (shortcutRepeat, shortcutRepeatAlt)
-        case .ocr: return (shortcutOCR, shortcutOCRAlt)
-        case .history: return (shortcutHistory, shortcutHistoryAlt)
-        }
-    }
-
-    /// Проверяет, занято ли сочетание другим слотом
-    public func hasConflict(_ candidate: ShortcutKey, excludingTargetID: String) -> Bool {
-        for action in ShortcutAction.allCases {
-            let pair = shortcutPair(for: action)
-            if "primary:\(action.rawValue)" != excludingTargetID, let primary = pair.primary, primary == candidate {
-                return true
-            }
-            if "alt:\(action.rawValue)" != excludingTargetID, let alt = pair.alternate, alt == candidate {
-                return true
-            }
-        }
-        return false
+        self.captureShortcut = Self.loadShortcut(key: Keys.captureShortcut, defaults: defaults) ?? Self.defaultCaptureShortcut
     }
 
     private static let shortcutEncoder = JSONEncoder()
     private static let shortcutDecoder = JSONDecoder()
-
-    private func savePrimaryShortcut(_ shortcut: ShortcutKey?, key: String) {
-        if let shortcut {
-            defaults.removeObject(forKey: key + "_cleared")
-            saveShortcut(shortcut, key: key)
-        } else {
-            defaults.removeObject(forKey: key)
-            defaults.set(true, forKey: key + "_cleared")
-        }
-    }
-
-    private static func loadPrimaryShortcut(key: String, defaultValue: ShortcutKey, defaults: UserDefaults) -> ShortcutKey? {
-        if defaults.bool(forKey: key + "_cleared") {
-            return nil
-        }
-        return loadShortcut(key: key, defaults: defaults) ?? defaultValue
-    }
 
     /// Проверяет, совпадает ли сочетание со штатными шорткатами скриншотов macOS (⌘⇧3, ⌘⇧4, ⌘⇧5)
     public static func isSystemScreenshotShortcut(_ shortcut: ShortcutKey) -> Bool {
@@ -312,26 +164,9 @@ public final class AppSettings {
         return code == kVK_ANSI_3 || code == kVK_ANSI_4 || code == kVK_ANSI_5
     }
 
-    public var hasSystemScreenshotConflict: Bool {
-        for action in ShortcutAction.allCases {
-            let pair = shortcutPair(for: action)
-            if let p = pair.primary, Self.isSystemScreenshotShortcut(p) { return true }
-            if let a = pair.alternate, Self.isSystemScreenshotShortcut(a) { return true }
-        }
-        return false
-    }
-
     private func saveShortcut(_ shortcut: ShortcutKey, key: String) {
         if let data = try? Self.shortcutEncoder.encode(shortcut) {
             defaults.set(data, forKey: key)
-        }
-    }
-
-    private func saveOptionalShortcut(_ shortcut: ShortcutKey?, key: String) {
-        if let shortcut {
-            saveShortcut(shortcut, key: key)
-        } else {
-            defaults.removeObject(forKey: key)
         }
     }
 
@@ -363,20 +198,5 @@ public final class AppSettings {
             return nil
         }
         return CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h))
-    }
-
-    public func resetHotkeysToDefaults() {
-        shortcutArea = DefaultShortcuts.area
-        shortcutAreaAlt = nil
-        shortcutWindow = DefaultShortcuts.window
-        shortcutWindowAlt = nil
-        shortcutRecording = DefaultShortcuts.recording
-        shortcutRecordingAlt = nil
-        shortcutRepeat = DefaultShortcuts.repeatCapture
-        shortcutRepeatAlt = nil
-        shortcutHistory = nil
-        shortcutHistoryAlt = nil
-        shortcutOCR = DefaultShortcuts.ocr
-        shortcutOCRAlt = nil
     }
 }

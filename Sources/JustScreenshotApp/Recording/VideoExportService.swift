@@ -130,7 +130,7 @@ public final class VideoExportService: Sendable {
 
             let targetRenderSize = CGSize(width: renderWidth, height: renderHeight)
             let compositionDuration = composition.duration.seconds
-            let blurMask = VideoAnnotationBurnIn.makeBlurMask(annotations: burnIn, frameSize: displaySize)
+            let blurMask = try VideoAnnotationBurnIn.makeBlurMask(annotations: burnIn, frameSize: displaySize)
             let blurBounds = VideoAnnotationBurnIn.blurBounds(for: burnIn, frameSize: displaySize)
 
             let vComp = AVMutableVideoComposition(asset: composition) { request in

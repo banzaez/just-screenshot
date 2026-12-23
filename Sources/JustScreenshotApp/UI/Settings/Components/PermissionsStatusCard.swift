@@ -22,7 +22,7 @@ struct PermissionsStatusCard: View {
 
                 permissionRow(
                     icon: "display",
-                    iconColor: permissions.screenRecordingGranted ? .green : .orange,
+                    iconColor: permissions.screenRecordingGranted ? StudioStyle.success : StudioStyle.warning,
                     title: L("permissions.screen_recording.title"),
                     description: L("permissions.screen_recording.desc"),
                     isGranted: permissions.screenRecordingGranted,
@@ -40,7 +40,7 @@ struct PermissionsStatusCard: View {
 
                 permissionRow(
                     icon: "keyboard",
-                    iconColor: permissions.accessibilityGranted ? .green : .secondary,
+                    iconColor: permissions.accessibilityGranted ? StudioStyle.success : .secondary,
                     title: L("permissions.accessibility.title"),
                     description: L("permissions.accessibility.desc"),
                     isGranted: permissions.accessibilityGranted,
@@ -55,7 +55,7 @@ struct PermissionsStatusCard: View {
 
                     permissionRow(
                         icon: "mic.fill",
-                        iconColor: permissions.microphoneGranted ? .green : .secondary,
+                        iconColor: permissions.microphoneGranted ? StudioStyle.success : .secondary,
                         title: L("permissions.microphone.title"),
                         description: L("permissions.microphone.desc"),
                         isGranted: permissions.microphoneGranted,
@@ -90,17 +90,17 @@ struct PermissionsStatusCard: View {
 
     private var headerColor: Color {
         if permissions.allGranted {
-            return .green
+            return StudioStyle.success
         }
-        return permissions.screenRecordingGranted ? .blue : .orange
+        return permissions.screenRecordingGranted ? StudioStyle.highlight : StudioStyle.warning
     }
 
     private var summaryBadge: some View {
         let allGranted = permissions.allGranted
         let text = allGranted
             ? L("permissions.summary_all_granted")
-            : L("permissions.summary_partial", permissions.grantedCount)
-        let color: Color = allGranted ? .green : (permissions.screenRecordingGranted ? .blue : .orange)
+            : L("permissions.summary_partial", permissions.grantedCount, permissions.totalCount)
+        let color: Color = allGranted ? StudioStyle.success : (permissions.screenRecordingGranted ? StudioStyle.highlight : StudioStyle.warning)
 
         return HStack(spacing: 5) {
             Circle()
@@ -159,14 +159,14 @@ struct PermissionsStatusCard: View {
                 statusPill(
                     title: L("permissions.status.granted"),
                     icon: "checkmark.circle.fill",
-                    color: .green
+                    color: StudioStyle.success
                 )
             } else {
                 HStack(spacing: 8) {
                     statusPill(
                         title: isRequired ? L("permissions.status.required") : L("permissions.status.not_granted"),
                         icon: isRequired ? "exclamationmark.triangle.fill" : "minus.circle.fill",
-                        color: isRequired ? .orange : .secondary
+                        color: isRequired ? StudioStyle.warning : .secondary
                     )
 
                     GlassButton(title: actionTitle, icon: actionIcon, action: onGrant)
@@ -197,7 +197,7 @@ struct PermissionsStatusCard: View {
         HStack(spacing: 10) {
             Image(systemName: "info.circle.fill")
                 .font(.system(size: 13))
-                .foregroundColor(.orange)
+                .foregroundColor(StudioStyle.warning)
 
             Text(L("permissions.relaunch_hint"))
                 .font(.system(size: 11))
@@ -217,11 +217,11 @@ struct PermissionsStatusCard: View {
         .padding(10)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.orange.opacity(0.10))
+                .fill(StudioStyle.warning.opacity(0.10))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.orange.opacity(0.25), lineWidth: 1)
+                .strokeBorder(StudioStyle.warning.opacity(0.25), lineWidth: 1)
         )
     }
 }

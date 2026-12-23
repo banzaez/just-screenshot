@@ -33,12 +33,9 @@ final class HUDStackManager {
     private static let spacing: CGFloat = 10
     private static let margin: CGFloat = 24
     private static let maxVisible = 4
-    private static let lifetime: UInt64 = 9_000_000_000
-    private static let afterHoverLifetime: UInt64 = 3_000_000_000
-
-    private static var configuredLifetime: UInt64? {
-        let secs = AppSettings.shared.hudLifetimeSeconds
-        return secs > 0 ? UInt64(secs) * 1_000_000_000 : nil
+    static func dismissalDelay(seconds: Int, afterInteraction: Bool) -> Duration? {
+        guard seconds > 0 else { return nil }
+        return .seconds(afterInteraction ? 3 : seconds)
     }
 
     private var entries: [Entry] = [] // новые — первые
@@ -89,9 +86,7 @@ final class HUDStackManager {
         while entries.count > Self.maxVisible, let oldest = entries.last {
             dismiss(id: oldest.id, relayout: false)
         }
-        if let life = Self.configuredLifetime {
-            startTimer(entry, nanoseconds: life)
-        }
+        startTimer(entry, afterInteraction: false)
         layout(on: screen)
     }
 
@@ -219,7 +214,7 @@ final class HUDStackManager {
             entry.timeout?.cancel()
             entry.timeout = nil
         } else {
-            startTimer(entry, nanoseconds: Self.afterHoverLifetime)
+            startTimer(entry, afterInteraction: true)
         }
     }
 
@@ -230,15 +225,19 @@ final class HUDStackManager {
             entry.timeout?.cancel()
             entry.timeout = nil
         } else if !entry.isHovering {
-            startTimer(entry, nanoseconds: Self.afterHoverLifetime)
+            startTimer(entry, afterInteraction: true)
         }
     }
 
-    private func startTimer(_ entry: Entry, nanoseconds: UInt64) {
+    private func startTimer(_ entry: Entry, afterInteraction: Bool) {
         entry.timeout?.cancel()
+        guard let delay = Self.dismissalDelay(
+            seconds: AppSettings.shared.hudLifetimeSeconds,
+            afterInteraction: afterInteraction
+        ) else { return }
         let id = entry.id
         entry.timeout = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: nanoseconds)
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
             self?.dismiss(id: id)
         }

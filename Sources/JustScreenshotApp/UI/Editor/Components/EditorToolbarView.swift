@@ -70,15 +70,29 @@ public struct EditorToolbarView: View {
                 .frame(width: 66)
             
             toolGroup(AnnotationTool.selectGroup)
+            Divider().frame(height: 18)
             toolGroup(AnnotationTool.shapesGroup)
+            Divider().frame(height: 18)
             toolGroup(AnnotationTool.annotateGroup)
+            Divider().frame(height: 18)
             toolGroup(AnnotationTool.redactGroup)
             
             if showStyleControls {
-                styleCapsule
+                styleCapsule.fixedSize()
             }
             
-            zoomCapsule
+            ViewThatFits(in: .horizontal) {
+                zoomCapsule.fixedSize()
+                Menu {
+                    Button(L("editor.zoom_in"), action: onZoomIn)
+                    Button(L("editor.zoom_out"), action: onZoomOut)
+                    Button(L("editor.fit_window"), action: onFit)
+                    Button(L("editor.actual_size"), action: onActualSize)
+                } label: {
+                    Text("\(zoomPercent)%").monospacedDigit()
+                }
+                .fixedSize()
+            }
             
             Spacer(minLength: 4)
             
@@ -101,11 +115,8 @@ public struct EditorToolbarView: View {
                 }
             }
         }
-        .padding(3)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
+        .padding(.vertical, 3)
+        .padding(.horizontal, 2)
     }
     
     private var styleCapsule: some View {
@@ -115,10 +126,7 @@ public struct EditorToolbarView: View {
         }
         .padding(.horizontal, 5)
         .padding(.vertical, 3)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
+
     }
     
     private var zoomCapsule: some View {
@@ -143,11 +151,8 @@ public struct EditorToolbarView: View {
                 action: onFit
             )
         }
-        .padding(3)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
+        .padding(.vertical, 3)
+        .padding(.horizontal, 2)
     }
     
     private var historyCapsule: some View {
@@ -176,10 +181,7 @@ public struct EditorToolbarView: View {
                 .opacity(canRedo ? 1 : 0.35)
                 .disabled(!canRedo)
         }
-        .padding(3)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
-        )
+        .padding(.vertical, 3)
+        .padding(.horizontal, 2)
     }
 }

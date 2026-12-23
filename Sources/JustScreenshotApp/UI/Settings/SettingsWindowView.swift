@@ -92,38 +92,14 @@ public struct SettingsWindowView: View {
                                     .frame(width: 6, height: 6)
                             }
                         }
-                        .foregroundColor(isSelected ? .primary : (isHovered ? .primary.opacity(0.9) : .secondary))
+                        .foregroundColor(isSelected ? StudioStyle.highlight : (isHovered ? .primary.opacity(0.9) : .secondary))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 7)
                         .background {
                             if isSelected {
-                                Capsule(style: .continuous)
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [
-                                                Color.accentColor.opacity(0.28),
-                                                Color.accentColor.opacity(0.14)
-                                            ],
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                    )
-                                    .overlay(
-                                        Capsule(style: .continuous)
-                                            .strokeBorder(
-                                                LinearGradient(
-                                                    colors: [
-                                                        Color.accentColor.opacity(0.70),
-                                                        Color.accentColor.opacity(0.25)
-                                                    ],
-                                                    startPoint: .top,
-                                                    endPoint: .bottom
-                                                ),
-                                                lineWidth: 1
-                                            )
-                                    )
+                                Capsule()
+                                    .fill(StudioStyle.selection)
                                     .matchedGeometryEffect(id: "activeTabIndicator", in: tabNamespace)
-                                    .shadow(color: Color.accentColor.opacity(0.25), radius: 8, x: 0, y: 2)
                             } else if isHovered {
                                 Capsule(style: .continuous)
                                     .fill(Color.white.opacity(0.08))
@@ -142,26 +118,8 @@ public struct SettingsWindowView: View {
                 }
             }
             .padding(4)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(.ultraThinMaterial)
-            )
-            .overlay(
-                Capsule(style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            stops: [
-                                .init(color: Color.white.opacity(0.40), location: 0.0),
-                                .init(color: Color.white.opacity(0.14), location: 0.45),
-                                .init(color: Color.white.opacity(0.04), location: 1.0)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-            )
-            .shadow(color: Color.black.opacity(0.08), radius: 6, x: 0, y: 2)
+            .background(StudioStyle.panel, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.07)))
 
             Spacer()
 

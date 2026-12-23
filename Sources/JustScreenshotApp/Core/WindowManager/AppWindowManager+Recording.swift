@@ -5,19 +5,6 @@ import ScreenCaptureKit
 extension AppWindowManager {
     // MARK: - Запись экрана
 
-    public func toggleRecording() {
-        switch recordingPhase {
-        case .recording:
-            stopScreenRecording()
-        case .preparing:
-            startActiveRecording()
-        case .idle:
-            startScreenRecording()
-        case .selectingArea, .countdown, .starting, .stopping:
-            break
-        }
-    }
-
     public func startScreenRecording() {
         guard recordingPhase == .idle || recordingPhase == .preparing else { return }
         Task { [weak self] in
@@ -471,6 +458,24 @@ extension AppWindowManager {
     }
 
     public func cancelScreenRecording() {
+        guard recordingPhase == .recording else { return }
+        let wasPaused = isRecordingPaused
+        if !wasPaused { togglePauseResumeScreenRecording() }
+
+        let alert = NSAlert()
+        alert.messageText = L("recording.discard_title")
+        alert.informativeText = L("recording.discard_message")
+        alert.addButton(withTitle: L("alert.cancel")).keyEquivalent = "\r"
+        alert.addButton(withTitle: L("history.delete_button")).hasDestructiveAction = true
+        NSApp.activate()
+        let response = alert.runModal()
+        guard recordingPhase == .recording else { return }
+        guard response == .alertSecondButtonReturn else {
+            if !wasPaused && isRecordingPaused { togglePauseResumeScreenRecording() }
+            return
+        }
+
+
         _ = CursorTrackRecorder.shared.stop()
         _ = KeystrokeTrackRecorder.shared.stop()
         cleanupRecordingSession()
