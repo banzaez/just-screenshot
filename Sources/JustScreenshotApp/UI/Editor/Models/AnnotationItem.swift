@@ -91,12 +91,12 @@ public struct AnnotationItem: Identifiable, Sendable {
 
     /// Размер шрифта числа внутри счётчика (pt)
     public var counterFontSize: CGFloat {
-        max(10, min(96, fontSize > 0 ? fontSize : 16))
+        max(6, min(96, fontSize > 0 ? fontSize : 16))
     }
 
     /// Радиус кружка счётчика, пропорциональный размеру шрифта
     public var counterRadius: CGFloat {
-        max(12, counterFontSize * 1.05)
+        max(7, counterFontSize * 1.05)
     }
 
     /// Рамка выделения для не-линейных элементов (в системе элемента, без поворота)

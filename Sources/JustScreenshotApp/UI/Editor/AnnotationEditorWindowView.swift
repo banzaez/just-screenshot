@@ -129,6 +129,7 @@ public struct AnnotationEditorWindowView: View {
             lineWidth: $model.lineWidth,
             zoomPercent: Int((zoom * 100).rounded()),
             isFitMode: fitMode,
+            showStyleControls: model.selectedItem == nil,
             isAutoRedacting: isAutoRedacting,
             isRecognizingOCR: isRecognizingOCR,
             canUndo: model.canUndo,

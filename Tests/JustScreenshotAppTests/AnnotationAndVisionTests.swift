@@ -266,8 +266,10 @@ struct AnnotationEditorAndVisionTests {
     }
 
     @Test func testCounterSizeScalesBoundingBox() {
+        let tiny = AnnotationItem(tool: .counter, startPoint: CGPoint(x: 50, y: 50), endPoint: CGPoint(x: 50, y: 50), counterNumber: 1, fontSize: 6)
         let small = AnnotationItem(tool: .counter, startPoint: CGPoint(x: 50, y: 50), endPoint: CGPoint(x: 50, y: 50), counterNumber: 1, fontSize: 12)
         let large = AnnotationItem(tool: .counter, startPoint: CGPoint(x: 50, y: 50), endPoint: CGPoint(x: 50, y: 50), counterNumber: 1, fontSize: 36)
+        #expect(tiny.counterRadius < small.counterRadius)
         #expect(large.counterRadius > small.counterRadius)
         #expect(large.boundingBox.width > small.boundingBox.width)
         #expect(abs(large.boundingBox.midX - 50) < 0.01)
