@@ -9,6 +9,7 @@ public struct EditorToolbarView: View {
     
     public let zoomPercent: Int
     public let isFitMode: Bool
+    public let showStyleControls: Bool
     public let isAutoRedacting: Bool
     public let isRecognizingOCR: Bool
     public let canUndo: Bool
@@ -28,6 +29,7 @@ public struct EditorToolbarView: View {
         lineWidth: Binding<CGFloat>,
         zoomPercent: Int,
         isFitMode: Bool,
+        showStyleControls: Bool = true,
         isAutoRedacting: Bool = false,
         isRecognizingOCR: Bool = false,
         canUndo: Bool,
@@ -46,6 +48,7 @@ public struct EditorToolbarView: View {
         self._lineWidth = lineWidth
         self.zoomPercent = zoomPercent
         self.isFitMode = isFitMode
+        self.showStyleControls = showStyleControls
         self.isAutoRedacting = isAutoRedacting
         self.isRecognizingOCR = isRecognizingOCR
         self.canUndo = canUndo
@@ -71,7 +74,9 @@ public struct EditorToolbarView: View {
             toolGroup(AnnotationTool.annotateGroup)
             toolGroup(AnnotationTool.redactGroup)
             
-            styleCapsule
+            if showStyleControls {
+                styleCapsule
+            }
             
             zoomCapsule
             
@@ -119,10 +124,16 @@ public struct EditorToolbarView: View {
     private var zoomCapsule: some View {
         HStack(spacing: 2) {
             EditorIconButton("minus.magnifyingglass", title: L("editor.zoom_out"), width: 25, action: onZoomOut)
-            Text("\(zoomPercent)%")
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .frame(width: 36)
+            Button(action: onActualSize) {
+                Text("\(zoomPercent)%")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 40, height: 24)
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .help(L("editor.actual_size"))
+            .accessibilityLabel(L("editor.actual_size"))
             EditorIconButton("plus.magnifyingglass", title: L("editor.zoom_in"), width: 25, action: onZoomIn)
             EditorIconButton(
                 "arrow.up.left.and.arrow.down.right",
@@ -131,7 +142,6 @@ public struct EditorToolbarView: View {
                 width: 25,
                 action: onFit
             )
-            EditorIconButton("1.magnifyingglass", title: L("editor.actual_size"), width: 25, action: onActualSize)
         }
         .padding(3)
         .background(
@@ -154,7 +164,7 @@ public struct EditorToolbarView: View {
                     .controlSize(.small)
                     .frame(width: 26, height: 24)
             } else {
-                EditorIconButton("eye.slash", title: L("editor.auto_redact"), width: 26, action: onAutoRedact)
+                EditorIconButton("checkmark.shield", title: L("editor.auto_redact"), width: 26, action: onAutoRedact)
             }
             Divider()
                 .frame(height: 16)

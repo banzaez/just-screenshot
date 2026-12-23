@@ -130,8 +130,14 @@ public struct EditorSelectedItemBar: View {
                             Divider().frame(height: 20)
                             SelectedAnnotationBarControls.FontSizeControls(
                                 fontSize: item.counterFontSize,
-                                onSmaller: { onFontSizeChange(max(10, item.counterFontSize - 2)) },
-                                onLarger: { onFontSizeChange(min(96, item.counterFontSize + 2)) }
+                                onSmaller: {
+                                    let step: CGFloat = item.counterFontSize <= 12 ? 1 : 2
+                                    onFontSizeChange(max(6, item.counterFontSize - step))
+                                },
+                                onLarger: {
+                                    let step: CGFloat = item.counterFontSize < 12 ? 1 : 2
+                                    onFontSizeChange(min(96, item.counterFontSize + step))
+                                }
                             )
                         }
                         
