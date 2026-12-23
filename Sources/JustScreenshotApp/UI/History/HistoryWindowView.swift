@@ -407,7 +407,11 @@ public struct HistoryWindowView: View {
             isPresented: $confirmClear,
             titleVisibility: .visible
         ) {
-            Button(L("history.clear_all"), role: .destructive) { store.clear() }
+            Button(L("history.clear_all"), role: .destructive) {
+                undoHideTask?.cancel()
+                undoEntries.removeAll()
+                store.clear()
+            }
             Button(L("alert.cancel"), role: .cancel) {}
         } message: {
             Text(L("history.clear_confirm_message"))
@@ -449,15 +453,15 @@ public struct HistoryWindowView: View {
         return VStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.12))
+                    .fill(StudioStyle.highlight.opacity(0.12))
                     .frame(width: 64, height: 64)
                     .overlay(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(Color.accentColor.opacity(0.3), lineWidth: 1)
+                            .strokeBorder(StudioStyle.highlight.opacity(0.3), lineWidth: 1)
                     )
                 Image(systemName: isSearching ? "magnifyingglass" : (selectedFilter == .videos ? "video.slash" : "photo.on.rectangle.angled"))
                     .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(StudioStyle.highlight)
             }
 
             Text(isSearching ? L("history.empty_search_title") : (selectedFilter == .videos ? L("history.empty_videos_title") : L("history.empty_title")))
@@ -473,9 +477,18 @@ public struct HistoryWindowView: View {
                     searchText = ""
                 }
                 .padding(.top, 4)
-            } else if selectedFilter != .videos {
-                GlassButton(title: L("menu.capture_area"), icon: "crop") {
-                    AppWindowManager.shared.startAreaCapture()
+            } else {
+                let video = selectedFilter == .videos
+                let settings = AppSettings.shared
+                let shortcut = video ? nil : settings.captureShortcut
+                let title = L(video ? "menu.record_screen" : "menu.capture_area")
+                GlassButton(title: title + (shortcut.map { "  " + $0.displayString } ?? ""),
+                            icon: video ? "record.circle" : "crop") {
+                    if video {
+                        AppWindowManager.shared.startScreenRecording()
+                    } else {
+                        AppWindowManager.shared.startAreaCapture()
+                    }
                 }
                 .padding(.top, 4)
             }
@@ -518,41 +531,17 @@ public struct HistoryWindowView: View {
                                 .padding(.vertical, 2)
                                 .background(
                                     Capsule()
-                                        .fill(isSelected ? Color.accentColor.opacity(0.3) : Color.white.opacity(0.08))
+                                        .fill(isSelected ? StudioStyle.highlight.opacity(0.16) : StudioStyle.field)
                                 )
                         }
-                        .foregroundColor(isSelected ? .primary : .secondary)
+                        .foregroundColor(isSelected ? StudioStyle.highlight : .secondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
                         .background {
                             if isSelected {
-                                Capsule(style: .continuous)
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [
-                                                Color.accentColor.opacity(0.24),
-                                                Color.accentColor.opacity(0.12)
-                                            ],
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                    )
-                                    .overlay(
-                                        Capsule(style: .continuous)
-                                            .strokeBorder(
-                                                LinearGradient(
-                                                    colors: [
-                                                        Color.accentColor.opacity(0.55),
-                                                        Color.accentColor.opacity(0.20)
-                                                    ],
-                                                    startPoint: .top,
-                                                    endPoint: .bottom
-                                                ),
-                                                lineWidth: 1
-                                            )
-                                    )
+                                Capsule()
+                                    .fill(StudioStyle.selection)
                                     .matchedGeometryEffect(id: "activeHistoryFilter", in: filterNamespace)
-                                    .shadow(color: Color.accentColor.opacity(0.2), radius: 6, x: 0, y: 2)
                             }
                         }
                         .contentShape(Capsule())
@@ -561,26 +550,8 @@ public struct HistoryWindowView: View {
                 }
             }
             .padding(4)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(.ultraThinMaterial)
-            )
-            .overlay(
-                Capsule(style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            stops: [
-                                .init(color: Color.white.opacity(0.35), location: 0.0),
-                                .init(color: Color.white.opacity(0.12), location: 0.5),
-                                .init(color: Color.white.opacity(0.04), location: 1.0)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-            )
-            .shadow(color: Color.black.opacity(0.08), radius: 6, x: 0, y: 2)
+            .background(StudioStyle.panel, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.07)))
             .fixedSize()
 
             Spacer(minLength: 8)

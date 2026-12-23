@@ -43,6 +43,7 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
     private var microphoneInput: AVAssetWriterInput?
     private var pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor?
 
+    private var writerObservation: NSKeyValueObservation?
     private var isStarting = false
     private var isRecording = false
     private var isPaused = false
@@ -73,34 +74,11 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
         captureMicrophone: Bool = false,
         frameRate: Int = 60
     ) async throws {
-        enum StartGate {
-            case busy
-            case needsCancelFirst
-            case ready
-        }
-
-        let gate: StartGate = recordingQueue.sync {
-            if self.isStarting { return .busy }
-            if self.isRecording { return .needsCancelFirst }
-            self.isStarting = true
-            return .ready
-        }
-
-        switch gate {
-        case .busy:
-            throw ScreenRecorderError.recordingAlreadyStarting
-        case .needsCancelFirst:
-            await cancelRecording()
-            let canProceed: Bool = recordingQueue.sync {
-                guard !self.isStarting, !self.isRecording else { return false }
-                self.isStarting = true
-                return true
-            }
-            guard canProceed else {
+        try recordingQueue.sync {
+            guard !isStarting, !isRecording else {
                 throw ScreenRecorderError.recordingAlreadyStarting
             }
-        case .ready:
-            break
+            isStarting = true
         }
 
         var didHandOffToStream = false
@@ -159,7 +137,7 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
 
         // Настройка AVAssetWriter
         if FileManager.default.fileExists(atPath: destinationURL.path) {
-            try? FileManager.default.removeItem(at: destinationURL)
+            throw CocoaError(.fileWriteFileExists)
         }
 
         let writer = try AVAssetWriter(outputURL: destinationURL, fileType: .mp4)
@@ -243,6 +221,13 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
             self.isRecording = true
             self.isStarting = false
             self.stream = scStream
+            self.writerObservation = Self.observeFailure(of: writer) { [weak self] id in
+                guard let self else { return }
+                self.recordingQueue.async {
+                    guard let current = self.assetWriter, ObjectIdentifier(current) == id else { return }
+                    self.handleWriterFailure(current)
+                }
+            }
         }
         didHandOffToStream = true
 
@@ -287,187 +272,94 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
         }
     }
 
-    /// Остановка записи и сохранение файла
-    public func stopRecording() async throws -> URL? {
-        let activeStream: SCStream? = recordingQueue.sync {
-            guard self.isRecording else { return nil }
-            self.isRecording = false
-            self.isPaused = false
-            let current = self.stream
-            self.stream = nil
-            return current
-        }
-        guard let scStream = activeStream else { return nil }
+    // После передачи с recordingQueue только владелец сессии может завершить запись.
+    struct RecordingSession: @unchecked Sendable {
+        let writer: AVAssetWriter
+        let url: URL
+        let frameCount: Int
 
-        do {
-            try await scStream.stopCapture()
-        } catch {
-            let urlToRemove = cleanupWriterAndState(cancelWriter: true)
-            if let urlToRemove {
-                try? FileManager.default.removeItem(at: urlToRemove)
+        func finish(stoppingCapture: () async throws -> Void) async throws -> URL {
+            do {
+                try await stoppingCapture()
+            } catch {
+                // Ошибка остановки SCStream не мешает закрыть уже записанные кадры.
+                AppLogger.recording.error("Failed to stop capture: \(error.localizedDescription, privacy: .public)")
             }
-            throw error
-        }
-
-        let finalizeContext: (writer: AVAssetWriter?, url: URL?, frameCount: Int) = recordingQueue.sync {
-            let writer = self.assetWriter
-            let input = self.videoInput
-            let sysAudio = self.audioInput
-            let micAudio = self.microphoneInput
-            let url = self.outputURL
-            let frameCount = self.appendedFrameCount
-            if frameCount > 0 {
-                input?.markAsFinished()
-                sysAudio?.markAsFinished()
-                micAudio?.markAsFinished()
-            } else {
-                writer?.cancelWriting()
+            guard writer.status == .writing else {
+                throw writer.error ?? ScreenRecorderError.finalizeFailed("Recording writer stopped")
             }
-            self.assetWriter = nil
-            self.videoInput = nil
-            self.audioInput = nil
-            self.microphoneInput = nil
-            self.pixelBufferAdaptor = nil
-            self.outputURL = nil
-            self.recordingStartTime = nil
-            self.pauseStartTime = nil
-            self.lastAppendedPTS = nil
-            self.lastAppendedAudioPTS = nil
-            self.lastAppendedMicPTS = nil
-            self.appendedFrameCount = 0
-            self.totalPausedDuration = .zero
-            return (writer, url, frameCount)
-        }
-
-        guard finalizeContext.frameCount > 0 else {
-            if let url = finalizeContext.url {
-                try? FileManager.default.removeItem(at: url)
+            guard frameCount > 0 else {
+                cancel()
+                throw ScreenRecorderError.zeroFramesCaptured
             }
-            throw ScreenRecorderError.zeroFramesCaptured
-        }
-
-        guard let writer = finalizeContext.writer else {
-            return finalizeContext.url
-        }
-
-        let outputURL = finalizeContext.url
-        nonisolated(unsafe) let finishingWriter = writer
-        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL?, Error>) in
-            finishingWriter.finishWriting {
-                let status = finishingWriter.status
-                let writerError = finishingWriter.error
-                if status == .completed, let url = outputURL {
-                    continuation.resume(returning: url)
-                } else {
-                    if let outputURL {
-                        try? FileManager.default.removeItem(at: outputURL)
-                    }
-                    continuation.resume(throwing: writerError ?? ScreenRecorderError.finalizeFailed("Recording finalize failed"))
-                }
+            for input in writer.inputs { input.markAsFinished() }
+            await writer.finishWriting()
+            guard writer.status == .completed else {
+                throw writer.error ?? ScreenRecorderError.finalizeFailed("Recording finalize failed")
             }
-        }
-    }
-
-    /// Отмена записи с удалением неполного файла
-    public func cancelRecording() async {
-        let activeStream: SCStream? = recordingQueue.sync {
-            guard self.isRecording else { return nil }
-            self.isRecording = false
-            self.isPaused = false
-            let current = self.stream
-            self.stream = nil
-            return current
-        }
-        if let scStream = activeStream {
-            try? await scStream.stopCapture()
-        }
-
-        if let urlToRemove = cleanupWriterAndState(cancelWriter: true) {
-            try? FileManager.default.removeItem(at: urlToRemove)
-        }
-    }
-
-    @discardableResult
-    private func cleanupWriterAndState(cancelWriter: Bool) -> URL? {
-        recordingQueue.sync {
-            if cancelWriter {
-                self.assetWriter?.cancelWriting()
-            }
-            self.assetWriter = nil
-            self.videoInput = nil
-            self.audioInput = nil
-            self.microphoneInput = nil
-            self.pixelBufferAdaptor = nil
-            self.recordingStartTime = nil
-            self.pauseStartTime = nil
-            self.lastAppendedPTS = nil
-            self.lastAppendedAudioPTS = nil
-            self.lastAppendedMicPTS = nil
-            self.appendedFrameCount = 0
-            self.totalPausedDuration = .zero
-            self.isRecording = false
-            self.isPaused = false
-            self.isStarting = false
-            self.stream = nil
-            let url = self.outputURL
-            self.outputURL = nil
             return url
         }
+
+        func cancel() {
+            if writer.status == .writing { writer.cancelWriting() }
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
-    // MARK: - SCStreamDelegate
+    private func takeSession() -> (SCStream, RecordingSession)? {
+        dispatchPrecondition(condition: .onQueue(recordingQueue))
+        guard let stream, let assetWriter, let outputURL else { return nil }
+        let session = RecordingSession(writer: assetWriter, url: outputURL, frameCount: appendedFrameCount)
+        writerObservation = nil
+        self.stream = nil
+        self.assetWriter = nil
+        self.outputURL = nil
+        videoInput = nil
+        audioInput = nil
+        microphoneInput = nil
+        pixelBufferAdaptor = nil
+        isRecording = false
+        isPaused = false
+        return (stream, session)
+    }
+
+    public func stopRecording() async throws -> URL? {
+        guard let (stream, session) = recordingQueue.sync(execute: takeSession) else { return nil }
+        return try await session.finish { try await stream.stopCapture() }
+    }
+
+    public func cancelRecording() async {
+        guard let (stream, session) = recordingQueue.sync(execute: takeSession) else { return }
+        try? await stream.stopCapture()
+        session.cancel()
+    }
+
+    static func observeFailure(
+        of writer: AVAssetWriter,
+        notify: @escaping @Sendable (ObjectIdentifier) -> Void
+    ) -> NSKeyValueObservation {
+        writer.observe(\.status, options: [.initial, .new]) { writer, _ in
+            if writer.status == .failed { notify(ObjectIdentifier(writer)) }
+        }
+    }
+
+    private func handleWriterFailure(_ writer: AVAssetWriter) {
+        guard writer.status == .failed else { return }
+        let error = writer.error ?? ScreenRecorderError.finalizeFailed("Recording writer failed")
+        guard let (stream, _) = takeSession() else { return }
+        nonisolated(unsafe) let failedStream = stream
+        Task { try? await failedStream.stopCapture() }
+        _onUnexpectedStop?(error, nil)
+    }
 
     public func stream(_ stream: SCStream, didStopWithError error: any Error) {
         nonisolated(unsafe) let stoppedStream = stream
         recordingQueue.async {
-            guard self.stream === stoppedStream else { return }
-            let writer = self.assetWriter
-            let vInput = self.videoInput
-            let aInput = self.audioInput
-            let mInput = self.microphoneInput
-            let url = self.outputURL
-            let frameCount = self.appendedFrameCount
+            guard self.stream === stoppedStream, let (_, session) = self.takeSession() else { return }
             let handler = self._onUnexpectedStop
-
-            self.stream = nil
-            self.isRecording = false
-            self.isPaused = false
-            self.isStarting = false
-            self.assetWriter = nil
-            self.videoInput = nil
-            self.audioInput = nil
-            self.microphoneInput = nil
-            self.pixelBufferAdaptor = nil
-            self.recordingStartTime = nil
-            self.pauseStartTime = nil
-            self.lastAppendedPTS = nil
-            self.lastAppendedAudioPTS = nil
-            self.lastAppendedMicPTS = nil
-            self.appendedFrameCount = 0
-            self.totalPausedDuration = .zero
-            self.outputURL = nil
-
-            AppLogger.recording.error("ScreenRecorderService stream stopped with error: \(error.localizedDescription, privacy: .public)")
-
-            if frameCount > 0, let writer, let url, writer.status == .writing {
-                vInput?.markAsFinished()
-                aInput?.markAsFinished()
-                mInput?.markAsFinished()
-                nonisolated(unsafe) let finishingWriter = writer
-                finishingWriter.finishWriting {
-                    if finishingWriter.status == .completed {
-                        handler?(error, url)
-                    } else {
-                        try? FileManager.default.removeItem(at: url)
-                        handler?(error, nil)
-                    }
-                }
-            } else {
-                writer?.cancelWriting()
-                if let url {
-                    try? FileManager.default.removeItem(at: url)
-                }
-                handler?(error, nil)
+            Task {
+                let savedURL = try? await session.finish {}
+                handler?(error, savedURL)
             }
         }
     }
@@ -475,7 +367,12 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
     // MARK: - SCStreamOutput
 
     public func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard isRecording, !isPaused, let writer = assetWriter, writer.status == .writing else { return }
+        guard self.stream === stream, isRecording, !isPaused, let writer = assetWriter else { return }
+        guard writer.status == .writing else {
+            handleWriterFailure(writer)
+            return
+        }
+        defer { handleWriterFailure(writer) }
 
         switch type {
         case .screen:

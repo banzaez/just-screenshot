@@ -144,7 +144,11 @@ final class AreaSelectionLayerHost {
             badgeColorLayer.isHidden = true
         }
 
-        refreshTip(text: snapshot.tipText, bounds: snapshot.bounds, topSafeInset: snapshot.topSafeInset)
+        tipBackgroundLayer.isHidden = snapshot.tipText.isEmpty
+        tipTextLayer.isHidden = snapshot.tipText.isEmpty
+        if !snapshot.tipText.isEmpty {
+            refreshTip(text: snapshot.tipText, bounds: snapshot.bounds, topSafeInset: snapshot.topSafeInset)
+        }
     }
 
     private func configureTextLayer(_ layer: CATextLayer, font: NSFont, size: CGFloat, scale: CGFloat) {

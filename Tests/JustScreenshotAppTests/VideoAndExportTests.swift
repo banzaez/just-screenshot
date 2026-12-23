@@ -314,3 +314,47 @@ struct VideoAndAnimatedExportTests {
         #expect(actualFPS <= 11.5, "outputFPS=10: got \(actualFPS) fps")
     }
 }
+
+extension VideoAndAnimatedExportTests {
+    @Test func failedCaptureStopPreservesPlayableFrames() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await writeSyntheticMP4(to: url, simulateStopFailure: true)
+        let asset = AVURLAsset(url: url)
+        let duration = try await asset.load(.duration)
+        #expect(duration.seconds > 0.8)
+        let frame = try await AVAssetImageGenerator(asset: asset).image(at: .zero)
+        #expect(frame.image.width == 160)
+    }
+
+    @Test func requestedBlurCannotSilentlyDisappear() throws {
+        let blur = BurnInAnnotation(kind: .blur, rect: CGRect(x: 0, y: 0, width: 1, height: 1), rotationAngle: 0)
+        #expect(throws: VideoExportError.self) {
+            try VideoAnnotationBurnIn.makeBlurMask(annotations: [blur], frameSize: .zero)
+        }
+        #expect(try VideoAnnotationBurnIn.makeBlurMask(annotations: [], frameSize: .zero) == nil)
+    }
+}
+
+extension VideoAndAnimatedExportTests {
+    @Test func writerFailureIsReportedWithoutAnotherFrame() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let writer = try AVAssetWriter(outputURL: dir.appendingPathComponent("video.mp4"), fileType: .mp4)
+        writer.add(AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 160, AVVideoHeightKey: 120
+        ]))
+        try FileManager.default.removeItem(at: dir)
+        let id = ObjectIdentifier(writer)
+        try await confirmation("Writer failure") { reported in
+            let observation = ScreenRecorderService.observeFailure(of: writer) { failedID in
+                #expect(failedID == id)
+                reported()
+            }
+            defer { observation.invalidate() }
+            try #require(!writer.startWriting())
+            #expect(writer.status == .failed)
+        }
+    }
+}

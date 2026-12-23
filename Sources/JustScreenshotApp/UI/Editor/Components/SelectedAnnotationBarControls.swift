@@ -6,28 +6,37 @@ enum SelectedAnnotationBarControls {
     static let barHeight: CGFloat = 42
     
     struct EmptyHint: View {
-        var showShortcuts: Bool = false
-        
+        let tool: AnnotationTool
+        @State private var showShortcuts = false
+
         var body: some View {
-            HStack(spacing: 8) {
-                Image(systemName: "cursorarrow.click.2")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                Text(L("editor.selected.empty_hint"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Label(tool.localizedTitle, systemImage: tool.iconName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(StudioStyle.highlight)
                 Spacer()
-                if showShortcuts {
+                Label(L("editor.selected.empty_hint"), systemImage: "clock.arrow.circlepath")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Divider().frame(height: 14)
+                Button { showShortcuts.toggle() } label: {
+                    Image(systemName: "keyboard")
+                        .frame(width: 28, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L("settings.tab.hotkeys"))
+                .accessibilityLabel(L("settings.tab.hotkeys"))
+                .popover(isPresented: $showShortcuts) {
                     Text(L("editor.selected.shortcuts_hint"))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .font(.callout)
+                        .padding(14)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 4)
+            .padding(.horizontal, 18)
         }
     }
-    
+
     struct TitleLabel: View {
         let title: String
         let systemImage: String
@@ -108,8 +117,8 @@ enum SelectedAnnotationBarControls {
             .frame(maxWidth: .infinity)
             .background(
                 isActive
-                    ? Color.accentColor.opacity(0.1)
-                    : Color(nsColor: .controlBackgroundColor).opacity(0.55)
+                    ? StudioStyle.selection.opacity(0.7)
+                    : StudioStyle.inset
             )
             .animation(.easeInOut(duration: 0.15), value: isActive)
         }

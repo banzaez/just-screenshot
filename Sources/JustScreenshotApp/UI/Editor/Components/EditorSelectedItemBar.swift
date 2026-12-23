@@ -4,6 +4,7 @@ import AppKit
 /// Контекстная панель выбранного элемента (с фиксированной высотой, чтобы не прыгал холст)
 public struct EditorSelectedItemBar: View {
     public let item: AnnotationItem?
+    public let activeTool: AnnotationTool
     public let isCropping: Bool
     public let onApplyCrop: () -> Void
     public let onResetCrop: () -> Void
@@ -24,6 +25,7 @@ public struct EditorSelectedItemBar: View {
     
     public init(
         item: AnnotationItem?,
+        activeTool: AnnotationTool = .select,
         isCropping: Bool = false,
         onApplyCrop: @escaping () -> Void = {},
         onResetCrop: @escaping () -> Void = {},
@@ -41,6 +43,7 @@ public struct EditorSelectedItemBar: View {
         onTextFocusConsumed: @escaping () -> Void = {}
     ) {
         self.item = item
+        self.activeTool = activeTool
         self.isCropping = isCropping
         self.onApplyCrop = onApplyCrop
         self.onResetCrop = onResetCrop
@@ -186,7 +189,7 @@ public struct EditorSelectedItemBar: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 4)
             } else {
-                SelectedAnnotationBarControls.EmptyHint(showShortcuts: true)
+                SelectedAnnotationBarControls.EmptyHint(tool: activeTool)
             }
         }
         .onChange(of: focusTextField) { _, needsFocus in

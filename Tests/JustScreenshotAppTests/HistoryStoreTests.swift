@@ -175,3 +175,79 @@ struct IsolatedHistoryStoreTests {
         #expect(store.entries[0].height == 60)
     }
 }
+
+extension IsolatedHistoryStoreTests {
+    @Test @MainActor func replacementSupersedesPendingDeletion() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = HistoryStore(directory: dir, observeTermination: false)
+        let url = dir.appendingPathComponent("test.mp4")
+        try Data([1]).write(to: url)
+        let snapshot = try #require(HistoryStore.FileSnapshot(url))
+        #expect(snapshot.isCurrent)
+        let original = store.addVideo(url: url, width: 1, height: 1, duration: 1)
+        store.scheduleDelete(original)
+        try Data([2]).write(to: url, options: .atomic)
+        #expect(!snapshot.isCurrent)
+        let replacement = store.addVideo(url: url, width: 2, height: 2, duration: 2)
+        store.undoDelete(id: original.id)
+        #expect(store.entries == [replacement])
+    }
+
+    @Test @MainActor func clearInvalidatesUndoAndKeepsVideo() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = HistoryStore(directory: dir, observeTermination: false)
+        let url = dir.appendingPathComponent("movie.mp4")
+        try Data([1]).write(to: url)
+        let video = store.addVideo(url: url, width: 1, height: 1, duration: 1)
+        store.scheduleDelete(video)
+        store.clear()
+        store.undoDelete(id: video.id)
+        #expect(store.entries.isEmpty)
+        #expect(try Data(contentsOf: url) == Data([1]))
+    }
+
+    @Test @MainActor func retinaHistoryPreservesPointSizeAndPixelDimensions() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = HistoryStore(directory: dir, observeTermination: false)
+        let size = CGSize(width: 80, height: 50)
+        let entry = try #require(store.add(makeSolidNSImage(size: size, color: .blue, scale: 2)))
+        await store.waitForPendingWrite(id: entry.id)
+        store.flushPendingWrites()
+        let reloaded = HistoryStore(directory: dir, observeTermination: false)
+        let saved = try #require(reloaded.entries.first)
+        #expect(saved.width == 160 && saved.height == 100)
+        #expect(reloaded.image(for: saved)?.size == size)
+        #expect(await reloaded.imageAsync(for: saved)?.size == size)
+    }
+
+    @Test @MainActor func failedWriteRemovesMissingPNG() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data().write(to: dir)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = HistoryStore(directory: dir, observeTermination: false)
+        let entry = try #require(store.add(makeSolidNSImage(size: CGSize(width: 8, height: 8), color: .blue)))
+        await store.waitForPendingWrite(id: entry.id)
+        #expect(store.entries.isEmpty)
+        #expect(store.cachedThumbnail(for: entry) == nil)
+    }
+}
+
+extension IsolatedHistoryStoreTests {
+    @Test @MainActor func unavailableVideoDirectorySurvivesReloadAndPruning() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = HistoryStore(directory: dir, observeTermination: false)
+        let url = dir.appendingPathComponent("offline/movie.mp4")
+        let entry = store.addVideo(url: url, width: 1, height: 1, duration: 1)
+        store.flushPendingWrites()
+        let reloaded = HistoryStore(directory: dir, observeTermination: false)
+        reloaded.pruneMissingFiles()
+        #expect(reloaded.contains(id: entry.id))
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        reloaded.pruneMissingFiles()
+        #expect(reloaded.entries.isEmpty)
+    }
+}

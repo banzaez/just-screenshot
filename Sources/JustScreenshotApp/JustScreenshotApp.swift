@@ -39,12 +39,11 @@ struct JustScreenshotApp: App {
                     Button(windowManager.isRecordingPaused ? L("menu.resume_recording") : L("menu.pause_recording")) {
                         windowManager.togglePauseResumeScreenRecording()
                     }
-                    .keyboardShortcut("p", modifiers: [.command, .shift])
 
                     Button(L("menu.stop_save_recording")) {
                         windowManager.stopScreenRecording()
                     }
-                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                    .optionalKeyboardShortcut(settings.captureShortcut)
 
                     Button(L("menu.cancel_recording")) {
                         windowManager.cancelScreenRecording()
@@ -61,7 +60,7 @@ struct JustScreenshotApp: App {
                     Button(L("recording.bar.start_record")) {
                         windowManager.startActiveRecording()
                     }
-                    .keyboardShortcut(.return, modifiers: [])
+                    .optionalKeyboardShortcut(settings.captureShortcut)
 
                     Button(L("alert.cancel")) {
                         windowManager.cancelRecordingSetup()
@@ -71,39 +70,36 @@ struct JustScreenshotApp: App {
                     Divider()
                 } else {
                     Button {
+                        windowManager.toggleCapturePalette()
+                    } label: {
+                        Label(L("palette.title"), systemImage: "camera.viewfinder")
+                    }
+                    .optionalKeyboardShortcut(settings.captureShortcut)
+                    Divider()
+
+                    Button {
                         windowManager.startScreenRecording()
                     } label: {
                         Label(L("menu.record_screen"), systemImage: "record.circle")
                     }
-                    .optionalKeyboardShortcut(settings.shortcutRecording)
 
                     Button {
                         windowManager.startWindowCapture()
                     } label: {
                         Label(L("menu.capture_window"), systemImage: "macwindow")
                     }
-                    .optionalKeyboardShortcut(settings.shortcutWindow)
-
-                    Button {
-                        windowManager.startAreaCapture()
-                    } label: {
-                        Label(L("menu.capture_area"), systemImage: "crop")
-                    }
-                    .optionalKeyboardShortcut(settings.shortcutArea)
 
                     Button {
                         windowManager.repeatLastCapture()
                     } label: {
                         Label(L("menu.repeat_capture"), systemImage: "arrow.counterclockwise")
                     }
-                    .optionalKeyboardShortcut(settings.shortcutRepeat)
 
                     Button {
                         windowManager.startTextCapture()
                     } label: {
                         Label(L("menu.capture_text"), systemImage: "text.viewfinder")
                     }
-                    .optionalKeyboardShortcut(settings.shortcutOCR)
 
                     Menu {
                         Button(L("menu.delay_3s")) {
@@ -137,7 +133,6 @@ struct JustScreenshotApp: App {
                 } label: {
                     Label(L("menu.history"), systemImage: "clock.arrow.circlepath")
                 }
-                .optionalKeyboardShortcut(settings.shortcutHistory)
 
                 Button {
                     windowManager.openImageFromDisk()

@@ -57,25 +57,7 @@ public struct RecordingControlBarView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(
-            Capsule()
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    Capsule()
-                        .strokeBorder(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: Color.white.opacity(0.38), location: 0.0),
-                                    .init(color: Color.white.opacity(0.12), location: 0.4),
-                                    .init(color: Color.white.opacity(0.04), location: 1.0)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 1
-                        )
-                )
-        )
+        .background(StudioStyle.FloatingPanel(shape: Capsule()))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .preferredColorScheme(.dark)
     }
@@ -140,7 +122,7 @@ public struct RecordingControlBarView: View {
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(settings.dimOutsideRecordingArea ? .white : .white.opacity(0.45))
                         .frame(width: 32, height: 32)
-                        .background(settings.dimOutsideRecordingArea ? Color.blue.opacity(0.85) : Color.white.opacity(0.1))
+                        .background(settings.dimOutsideRecordingArea ? StudioStyle.accent : Color.white.opacity(0.1))
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -165,7 +147,7 @@ public struct RecordingControlBarView: View {
                     .foregroundColor(settings.recordingCountdownSeconds > 0 ? .white : .white.opacity(0.45))
                     .padding(.horizontal, settings.recordingCountdownSeconds > 0 ? 8 : 7)
                     .frame(height: 32)
-                    .background(settings.recordingCountdownSeconds > 0 ? Color.blue.opacity(0.85) : Color.white.opacity(0.1))
+                    .background(settings.recordingCountdownSeconds > 0 ? StudioStyle.accent : Color.white.opacity(0.1))
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -181,7 +163,7 @@ public struct RecordingControlBarView: View {
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(settings.recordSystemAudio ? .white : .white.opacity(0.45))
                         .frame(width: 32, height: 32)
-                        .background(settings.recordSystemAudio ? Color.blue.opacity(0.85) : Color.white.opacity(0.1))
+                        .background(settings.recordSystemAudio ? StudioStyle.accent : Color.white.opacity(0.1))
                         .clipShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -198,7 +180,7 @@ public struct RecordingControlBarView: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundColor(settings.recordMicrophone ? .white : .white.opacity(0.45))
                             .frame(width: 32, height: 32)
-                            .background(settings.recordMicrophone ? Color.blue.opacity(0.85) : Color.white.opacity(0.1))
+                            .background(settings.recordMicrophone ? StudioStyle.accent : Color.white.opacity(0.1))
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -230,7 +212,7 @@ public struct RecordingControlBarView: View {
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 32)
-                .background(Color.red.opacity(0.9))
+                .background(StudioStyle.recording)
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -264,7 +246,8 @@ public struct RecordingControlBarView: View {
                     .frame(width: 10, height: 10)
                     .overlay(
                         Circle()
-                            .stroke(Color.white.opacity(0.3), lineWidth: 1)
+                            .stroke(windowManager.isRecordingPaused ? Color.orange.opacity(0.2) : Color.red.opacity(0.2), lineWidth: 4)
+                            .padding(-2)
                     )
                     .accessibilityHidden(true)
                 
@@ -322,7 +305,7 @@ public struct RecordingControlBarView: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(height: 32)
-                .background(Color.red.opacity(0.85))
+                .background(StudioStyle.recording)
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)

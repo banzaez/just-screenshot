@@ -197,11 +197,12 @@ struct AnnotationEditorAndVisionTests {
         #expect(window.ignoresMouseEvents == false)
     }
 
-    @Test func testOCRShortcutDefaults() {
-        let ocrShortcut = AppSettings.DefaultShortcuts.ocr
-        #expect(ocrShortcut.keyCode == 22)
-        #expect(ocrShortcut.keyChar == "6")
-        #expect(ocrShortcut.modifiers == AppSettings.DefaultShortcuts.repeatMod)
+    @Test func testCapturePaletteUsesCorrectSelectionModes() {
+        #expect(CaptureTool.text.overlayMode == .areaOnly)
+        #expect(CaptureTool.color.overlayMode == .areaOnly)
+        #expect(CaptureTool.video.overlayMode == .recordingArea)
+        #expect(CaptureTool.window.overlayMode == .windowOnly)
+        #expect(CaptureTool.area.overlayMode == .areaOnly)
     }
 
     @Test @MainActor func testAppendItemSwitchesToSelectTool() {

@@ -42,20 +42,14 @@ public struct GlassWindowBackground: View {
 
     public var body: some View {
         ZStack {
-            VisualEffectView(material: .sidebar, blendingMode: .behindWindow, state: .active)
+            StudioStyle.inset
+                .overlay(alignment: .top) {
+                    LinearGradient(colors: [StudioStyle.accent.opacity(0.08), .clear],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: 160)
+                }
                 .ignoresSafeArea()
-
-            LinearGradient(
-                stops: [
-                    .init(color: Color.white.opacity(0.14), location: 0.0),
-                    .init(color: Color.white.opacity(0.03), location: 0.16),
-                    .init(color: Color.clear, location: 0.4)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
+                .allowsHitTesting(false)
 
             if showSpecularRim {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -87,25 +81,9 @@ public struct GlassDivider: View {
     }
 
     public var body: some View {
-        if isHeaderSeparator {
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        stops: [
-                            .init(color: Color.white.opacity(0.02), location: 0.0),
-                            .init(color: Color.white.opacity(0.18), location: 0.5),
-                            .init(color: Color.white.opacity(0.02), location: 1.0)
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .frame(height: 1)
-        } else {
-            Rectangle()
-                .fill(Color.white.opacity(0.08))
-                .frame(height: 1)
-        }
+        Rectangle()
+            .fill(Color.primary.opacity(isHeaderSeparator ? 0.12 : 0.08))
+            .frame(height: 1)
     }
 }
 
@@ -218,41 +196,12 @@ public struct GlassCard<Content: View>: View {
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(padding)
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    stops: [
-                                        .init(color: Color.white.opacity(0.08), location: 0.0),
-                                        .init(color: Color.white.opacity(0.02), location: 0.4),
-                                        .init(color: Color.clear, location: 1.0)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            stops: [
-                                .init(color: Color.white.opacity(0.40), location: 0.0),
-                                .init(color: Color.white.opacity(0.14), location: 0.3),
-                                .init(color: Color.white.opacity(0.03), location: 0.8),
-                                .init(color: Color.clear, location: 1.0)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-            )
-            .shadow(color: Color.black.opacity(0.07), radius: 8, x: 0, y: 4)
+            .background(StudioStyle.panel, in: RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .strokeBorder(Color.primary.opacity(0.08))
+            }
+            .shadow(color: .black.opacity(0.045), radius: 5, y: 2)
     }
 }
 
@@ -340,26 +289,8 @@ public struct GlassButton: View {
             .foregroundColor(role == .destructive ? (activeHover ? .red : .red.opacity(0.9)) : .primary)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(activeHover ? Color.white.opacity(0.18) : Color.white.opacity(0.08))
-            )
-            .overlay(
-                Capsule(style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            stops: [
-                                .init(color: Color.white.opacity(activeHover ? 0.45 : 0.28), location: 0.0),
-                                .init(color: Color.white.opacity(activeHover ? 0.18 : 0.08), location: 0.5),
-                                .init(color: Color.clear, location: 1.0)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-            )
-            .shadow(color: Color.black.opacity(activeHover ? 0.12 : 0.04), radius: 4, x: 0, y: 1)
+            .background(activeHover ? StudioStyle.selection : StudioStyle.field, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.09)))
             .opacity(isEnabled ? 1.0 : 0.45)
         }
         .buttonStyle(.plain)

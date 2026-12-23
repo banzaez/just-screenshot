@@ -48,7 +48,7 @@ public struct AnnotationEditorWindowView: View {
     }
 
     private func computeFit(for size: CGSize) -> CGFloat {
-        let margin: CGFloat = 32
+        let margin: CGFloat = 52
         let w = max(size.width - margin, 80)
         let h = max(size.height - margin, 80)
         let contentW = imgSize.width + extraPad * 2
@@ -154,12 +154,13 @@ public struct AnnotationEditorWindowView: View {
 
             VStack(spacing: 0) {
                 topToolbar
-                    .background(.ultraThinMaterial)
+                    .background(StudioStyle.panel)
 
                 Divider()
 
                 EditorSelectedItemBar(
                     item: model.selectedItem,
+                    activeTool: model.selectedTool,
                     isCropping: model.selectedTool == .crop,
                     onApplyCrop: { model.applyCrop() },
                     onResetCrop: {
@@ -226,12 +227,17 @@ public struct AnnotationEditorWindowView: View {
                             )
                         }
                         .frame(width: displayW + pad * 2, height: totalH + pad * 2)
+                        .background {
+                            Rectangle().fill(.black.opacity(0.18))
+                                .shadow(color: .black.opacity(0.28), radius: 12, y: 5)
+                                .opacity(model.showBackdrop ? 1 : 0)
+                        }
                         .frame(
                             minWidth: geo.size.width,
                             minHeight: geo.size.height
                         )
-                        .background(Color(nsColor: .underPageBackgroundColor))
                     }
+                    .background(StudioStyle.Workspace())
                     .simultaneousGesture(
                         MagnifyGesture()
                             .onChanged { value in
@@ -285,7 +291,7 @@ public struct AnnotationEditorWindowView: View {
                 )
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(.ultraThinMaterial)
+                .background(StudioStyle.panel)
             }
 
             if let toast = editorToast {

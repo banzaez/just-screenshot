@@ -85,3 +85,17 @@ struct LocalizationTests {
         #expect(L("editor.close") == "閉じる")
     }
 }
+
+extension LocalizationTests {
+    @Test func permissionSummaryUsesActualTotal() throws {
+        for language in AppLanguage.allCases {
+            let format = try #require(LocalizationCatalog.rawTranslation("permissions.summary_partial", for: language))
+            for total in [2, 3] {
+                let text = String(format: format, 1, total)
+                #expect(text.contains("1") && text.contains(String(total)))
+            }
+            let complete = try #require(LocalizationCatalog.rawTranslation("permissions.summary_all_granted", for: language))
+            #expect(!complete.contains("2/2"))
+        }
+    }
+}

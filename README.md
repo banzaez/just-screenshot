@@ -56,7 +56,7 @@
 - **Crosshair Selection**: Drag to capture arbitrary areas with real-time dimension badges ($W \times H$) and Retina pixel coordinates.
 - **Integrated Pixel Loupe & HEX Sampler**: Live zoomed pixel grid with immediate `#RRGGBB` color sampling beneath your cursor.
 - **Smart Window Snapping**: Hover over any open window to detect borders and capture cleanly rendered window frames with authentic macOS drop shadows.
-- **Repeat Last Capture (`⌘ + ⌥ + 5`)**: Re-capture the exact same screen coordinates instantaneously without re-dragging.
+- **Repeat Last Capture**: Re-capture the exact same screen coordinates instantaneously without re-dragging.
 - **Multi-Monitor Awareness**: Handles mixed-DPI multi-display setups seamlessly across Retina and external monitors.
 
 ### 2. High-Performance Screen Recording
@@ -98,7 +98,7 @@ Right after capture, an elegant floating card appears non-intrusively near your 
 - **Stack Manager**: Handles burst captures with automatic card stacking.
 
 ### 6. On-Device OCR (Optical Character Recognition)
-- Extract text from unselectable elements, diagrams, PDFs, and video streams in one keystroke (`⌘ + ⌥ + 6`).
+- Extract text from unselectable elements, diagrams, PDFs, and video streams with **Text** in the capture bar.
 - Powered entirely by Apple's on-device **Vision framework**. No network round-trips; complete data privacy.
 
 ### 7. Native macOS Polish
@@ -112,16 +112,12 @@ Right after capture, an elegant floating card appears non-intrusively near your 
 
 ## ⌨️ Keyboard Shortcuts
 
-All shortcuts are globally registered and fully configurable in **Settings → Hotkeys** (with support for secondary alternative bindings):
+Press **⇧⌘2** to open the capture bar. Change this single global shortcut in **Settings → Hotkeys**. Previous per-action bindings are no longer registered.
 
-| Action | Default Shortcut | Alternative / Dual-Key | Description |
-|:---|:---:|:---:|:---|
-| **Area Capture** | <kbd>⌘</kbd> + <kbd>⇧</kbd> + <kbd>5</kbd> | Customizable | Rectangular selection with live pixel sampler |
-| **Window Capture** | <kbd>⌘</kbd> + <kbd>⇧</kbd> + <kbd>4</kbd> | Customizable | Smart window detection with shadow preservation |
-| **Screen Recording** | <kbd>⌘</kbd> + <kbd>⇧</kbd> + <kbd>3</kbd> | Customizable | Start/stop ScreenCaptureKit video recording |
-| **Repeat Last Capture** | <kbd>⌘</kbd> + <kbd>⌥</kbd> + <kbd>5</kbd> | Customizable | Instantly capture previous region |
-| **Text Capture (OCR)** | <kbd>⌘</kbd> + <kbd>⌥</kbd> + <kbd>6</kbd> | Customizable | Extract text from region directly to clipboard |
-| **Capture History** | *Not set by default* | Customizable | Open searchable capture library |
+- Drag immediately for an area screenshot or choose **Window**, **Text**, **Color** or **Video**.
+- While the bar is open, press **1–5** on the number row or keypad to select Area, Window, Text, Color or Video. **6** captures the full screen, **7** repeats the last area when available, and **8** opens History.
+- Move the bar to the opposite edge using its arrow. Press **Esc** to cancel.
+- With a video region ready, press the same shortcut to start recording. During recording it stops and saves the video.
 
 ---
 

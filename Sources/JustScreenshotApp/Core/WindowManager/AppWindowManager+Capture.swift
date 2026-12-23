@@ -4,6 +4,23 @@ import ScreenCaptureKit
 extension AppWindowManager {
     // MARK: - Оверлеи выбора
 
+    func toggleCapturePalette() {
+        switch recordingPhase {
+        case .preparing:
+            startActiveRecording()
+        case .recording:
+            stopScreenRecording()
+        case .idle:
+            if overlayWindows.isEmpty {
+                startAreaCapture()
+            } else {
+                closeAllOverlays()
+            }
+        case .selectingArea, .countdown, .starting, .stopping:
+            break
+        }
+    }
+
     public func startWindowCapture() {
         guard !overlayState.isCapturePreparing else { return }
         overlayState.isCapturePreparing = true
@@ -105,12 +122,18 @@ extension AppWindowManager {
     }
 
     private func presentAreaOverlays(delaySeconds: Int = 0) {
-        presentSelectionOverlays(
+        let palette = delaySeconds == 0 && recordingPhase == .idle
+            ? CapturePaletteState() : nil
+        let session = presentSelectionOverlays(
             mode: .areaOnly,
             needsSampler: true,
             onCompleteRect: { [weak self] rect, overlayIDs in
                 guard let self else { return }
-                if delaySeconds > 0 {
+                if palette?.tool == .video {
+                    self.enterRecordingSetup(appKitRect: ScreenCoordinateSpace.appKitRect(fromQuartz: rect))
+                } else if palette?.tool == .text {
+                    Task { [weak self] in await self?.captureRectAndRecognizeText(rect: rect, excludingWindowIDs: overlayIDs) }
+                } else if delaySeconds > 0 {
                     self.startTimedAreaCountdown(
                         rect: rect,
                         excludingWindowIDs: overlayIDs,
@@ -124,7 +147,11 @@ extension AppWindowManager {
             },
             onCompleteWindow: { [weak self] scWindow in
                 guard let self else { return }
-                if delaySeconds > 0 {
+                if palette?.tool == .video {
+                    self.enterRecordingSetup(appKitRect: ScreenCoordinateSpace.appKitRect(fromQuartz: scWindow.frame))
+                } else if palette?.tool == .text {
+                    Task { [weak self] in await self?.captureWindowAndRecognizeText(scWindow: scWindow) }
+                } else if delaySeconds > 0 {
                     self.startTimedAreaCountdown(
                         rect: scWindow.frame,
                         excludingWindowIDs: [],
@@ -138,6 +165,38 @@ extension AppWindowManager {
             },
             onCancel: {}
         )
+        guard let palette, let session else { return }
+        let token = session.token
+        for overlay in session.overlays {
+            guard let view = overlay.contentView as? AreaSelectionNSView else { continue }
+            view.installPalette(palette) { [weak self, weak view] action in
+                guard let self, self.overlayToken == token else { return }
+                switch action {
+                case .select(let tool):
+                    palette.tool = tool
+                case .move:
+                    palette.atBottom.toggle()
+                case .cancel:
+                    self.closeAllOverlays()
+                    return
+                case .repeatLast:
+                    self.closeAllOverlays()
+                    self.repeatLastCapture()
+                    return
+                case .history:
+                    self.closeAllOverlays()
+                    self.showHistory()
+                    return
+                case .screen:
+                    palette.tool = .area
+                    view?.captureFullCurrentScreen()
+                    return
+                }
+                for window in self.overlayWindows {
+                    (window.contentView as? AreaSelectionNSView)?.refreshPalette()
+                }
+            }
+        }
     }
 
     public func cancelActiveTimedCapture() {

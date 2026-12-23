@@ -113,9 +113,12 @@ enum VideoAnnotationBurnIn {
     }
 
     /// Предварительно строит статичную grayscale-маску для всех blur-аннотаций в координатах ориентированного кадра
-    nonisolated static func makeBlurMask(annotations: [BurnInAnnotation], frameSize: CGSize) -> CIImage? {
+    nonisolated static func makeBlurMask(annotations: [BurnInAnnotation], frameSize: CGSize) throws -> CIImage? {
         let blurItems = annotations.filter { $0.kind == .blur }
-        guard !blurItems.isEmpty, frameSize.width > 0, frameSize.height > 0 else { return nil }
+        guard !blurItems.isEmpty else { return nil }
+        let failure = VideoExportError.exportFailed("Could not create the blur mask.")
+        guard frameSize.width > 0, frameSize.height > 0,
+              frameSize.width.isFinite, frameSize.height.isFinite else { throw failure }
 
         let width = max(1, Int(frameSize.width.rounded()))
         let height = max(1, Int(frameSize.height.rounded()))
@@ -128,7 +131,7 @@ enum VideoAnnotationBurnIn {
             space: CGColorSpaceCreateDeviceGray(),
             bitmapInfo: CGImageAlphaInfo.none.rawValue
         ) else {
-            return nil
+            throw failure
         }
 
         ctx.setFillColor(gray: 0.0, alpha: 1.0)
@@ -159,7 +162,7 @@ enum VideoAnnotationBurnIn {
             ctx.restoreGState()
         }
 
-        guard let cgMask = ctx.makeImage() else { return nil }
+        guard let cgMask = ctx.makeImage() else { throw failure }
         let rawMask = CIImage(cgImage: cgMask)
         // Мягкое сглаживание краёв маски (вычисляется один раз за экспорт), чтобы блюр не выглядел резкой заплаткой
         let featherSigma = max(1.5, min(4.5, min(frameSize.width, frameSize.height) * 0.004))

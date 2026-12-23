@@ -112,27 +112,19 @@ struct CaptureAndGeometryTests {
         #expect(!ShortcutKey.isProtectedSystemShortcut(keyCode: UInt32(kVK_ANSI_4), modifiers: UInt32(cmdKey | shiftKey)))
     }
 
-    @Test @MainActor func testAppSettingsConflictDetectionIsolated() {
+    @Test @MainActor func testSingleShortcutPersistsAcrossLaunches() {
         let suiteName = "com.justscreenshot.test.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
 
         let settings = AppSettings(defaults: defaults)
-        #expect(settings.shortcutHistory == nil)
-
-        let conflictWithWindow = settings.shortcutWindow!
-        #expect(settings.hasConflict(conflictWithWindow, excludingTargetID: "primary:area"))
-        #expect(!settings.hasConflict(conflictWithWindow, excludingTargetID: "primary:window"))
-
-        settings.shortcutAreaAlt = ShortcutKey(keyCode: UInt32(kVK_ANSI_9), keyChar: "9", modifiers: UInt32(cmdKey | optionKey))
-        let dupAlt = ShortcutKey(keyCode: UInt32(kVK_ANSI_9), keyChar: "9", modifiers: UInt32(cmdKey | optionKey))
-        #expect(settings.hasConflict(dupAlt, excludingTargetID: "primary:history"))
-        #expect(!settings.hasConflict(dupAlt, excludingTargetID: "alt:area"))
-
-        settings.shortcutHistory = ShortcutKey(keyCode: UInt32(kVK_ANSI_H), keyChar: "H", modifiers: UInt32(cmdKey | optionKey))
-        #expect(settings.shortcutHistory != nil)
-        settings.resetHotkeysToDefaults()
-        #expect(settings.shortcutHistory == nil)
+        #expect(settings.captureShortcut == AppSettings.defaultCaptureShortcut)
+        let custom = ShortcutKey(keyCode: UInt32(kVK_F8), modifiers: 0)
+        settings.captureShortcut = custom
+        let reloaded = AppSettings(defaults: defaults)
+        #expect(reloaded.captureShortcut == custom)
+        reloaded.captureShortcut = AppSettings.defaultCaptureShortcut
+        #expect(AppSettings(defaults: defaults).captureShortcut == AppSettings.defaultCaptureShortcut)
     }
 
     @Test @MainActor func testAppSettingsRecordingPrivacyAndAudioPersistence() {
@@ -166,38 +158,22 @@ struct CaptureAndGeometryTests {
         #expect(!EditorPalette.colorsMatch(srgbRed, .blue))
     }
 
-    @Test @MainActor func testAppSettingsClearedPrimaryShortcutPersists() {
+    @Test @MainActor func testLegacyShortcutsDoNotOverrideCapturePalette() {
         let suiteName = "com.justscreenshot.test.cleared.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
 
-        let settings = AppSettings(defaults: defaults)
-        #expect(settings.shortcutArea != nil)
-
-        settings.shortcutArea = nil
-        let reloaded = AppSettings(defaults: defaults)
-        #expect(reloaded.shortcutArea == nil)
-
-        reloaded.resetHotkeysToDefaults()
-        #expect(reloaded.shortcutArea == AppSettings.DefaultShortcuts.area)
+        defaults.set(true, forKey: "settings_shortcut_area_cleared")
+        defaults.set(try? JSONEncoder().encode(ShortcutKey(keyCode: UInt32(kVK_F9), modifiers: 0)),
+                     forKey: "settings_shortcut_window")
+        #expect(AppSettings(defaults: defaults).captureShortcut == AppSettings.defaultCaptureShortcut)
     }
 
     @Test @MainActor func testAppSettingsSystemScreenshotConflictDetection() {
-        let suiteName = "com.justscreenshot.test.sysconflict.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
-
-        let settings = AppSettings(defaults: defaults)
-        #expect(AppSettings.isSystemScreenshotShortcut(AppSettings.DefaultShortcuts.area))
-        #expect(AppSettings.isSystemScreenshotShortcut(AppSettings.DefaultShortcuts.window))
-        #expect(AppSettings.isSystemScreenshotShortcut(AppSettings.DefaultShortcuts.recording))
-        #expect(!AppSettings.isSystemScreenshotShortcut(AppSettings.DefaultShortcuts.ocr))
-        #expect(settings.hasSystemScreenshotConflict)
-
-        settings.shortcutArea = nil
-        settings.shortcutWindow = nil
-        settings.shortcutRecording = nil
-        #expect(!settings.hasSystemScreenshotConflict)
+        for code in [kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5] {
+            #expect(AppSettings.isSystemScreenshotShortcut(ShortcutKey(keyCode: UInt32(code))))
+        }
+        #expect(!AppSettings.isSystemScreenshotShortcut(AppSettings.defaultCaptureShortcut))
     }
 
     @Test @MainActor func testAppSettingsHUDFormatAndOnboardingPersistence() {
@@ -221,5 +197,109 @@ struct CaptureAndGeometryTests {
         #expect(reloaded.hudLifetimeSeconds == 0)
         #expect(reloaded.defaultExportFormat == .webp)
         #expect(reloaded.hasCompletedOnboarding == true)
+    }
+}
+
+extension CaptureAndGeometryTests {
+    @Test @MainActor func previewTimeoutRespectsNeverAfterHoverAndOCR() {
+        #expect(HUDStackManager.dismissalDelay(seconds: 0, afterInteraction: false) == nil)
+        #expect(HUDStackManager.dismissalDelay(seconds: 0, afterInteraction: true) == nil)
+        #expect(HUDStackManager.dismissalDelay(seconds: 9, afterInteraction: false) == .seconds(9))
+        #expect(HUDStackManager.dismissalDelay(seconds: 9, afterInteraction: true) == .seconds(3))
+    }
+}
+
+extension CaptureAndGeometryTests {
+    @Test func paletteNumberRowAndKeypadMatch() {
+        let row = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8]
+        let pad = [kVK_ANSI_Keypad1, kVK_ANSI_Keypad2, kVK_ANSI_Keypad3, kVK_ANSI_Keypad4,
+                   kVK_ANSI_Keypad5, kVK_ANSI_Keypad6, kVK_ANSI_Keypad7, kVK_ANSI_Keypad8]
+        let expected: [CapturePalette.Action] = [.select(.area), .select(.window), .select(.text),
+                                               .select(.color), .select(.video), .screen, .repeatLast, .history]
+        for codes in [row, pad] {
+            #expect(codes.compactMap { CapturePalette.Action.numberKey(UInt16($0)) } == expected)
+        }
+        #expect(CapturePalette.Action.numberKey(UInt16(kVK_ANSI_9)) == nil)
+        #expect(CapturePalette.Action.numberKey(UInt16(kVK_ANSI_Keypad0)) == nil)
+    }
+
+    @Test @MainActor func capturePaletteLayoutSwitchingAndDrag() throws {
+        _ = NSApplication.shared
+        let screen = try #require(NSScreen.main)
+        let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        var result: CGRect?
+        var cancelled = false
+        let view = AreaSelectionNSView(
+            frame: NSRect(origin: .zero, size: screen.frame.size),
+            screen: screen, mode: .areaOnly, visibleWindows: [],
+            onCompleteRect: { result = $0 }, onCompleteWindow: { _ in },
+            onCancel: { cancelled = true }
+        )
+        window.contentView = view
+        let state = CapturePaletteState()
+        var actions: [CapturePalette.Action] = []
+        view.installPalette(state) { [weak view] action in
+            actions.append(action)
+            if case .select(let tool) = action { state.tool = tool }
+            view?.refreshPalette()
+        }
+        let bar = try #require(view.paletteView)
+        #expect(bar.frame.width > 0 && bar.frame.height > 0)
+        #expect(view.bounds.contains(bar.frame))
+        let initialY = bar.frame.midY
+        state.atBottom = true
+        view.refreshPalette()
+        #expect(bar.frame.midY < initialY)
+
+        func press(_ code: Int, modifiers: NSEvent.ModifierFlags = [], repeated: Bool = false) throws {
+            let event = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "",
+                charactersIgnoringModifiers: "", isARepeat: repeated, keyCode: UInt16(code)
+            ))
+            view.keyDown(with: event)
+        }
+        try press(kVK_ANSI_Keypad5, modifiers: .numericPad)
+        #expect(state.tool == .video)
+        try press(kVK_ANSI_3)
+        #expect(state.tool == .text)
+        try press(kVK_ANSI_6, repeated: true)
+        #expect(actions.count == 2)
+        try press(kVK_ANSI_8)
+        #expect(actions.last == .history)
+        try press(kVK_ANSI_1)
+        #expect(state.tool == .area)
+        let space = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: " ",
+            charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49
+        ))
+        view.keyDown(with: space)
+        #expect(state.tool == .window)
+        view.keyDown(with: space)
+        #expect(state.tool == .area)
+
+        func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+        }
+        let center = CGPoint(x: bar.frame.midX, y: bar.frame.midY)
+        view.mouseDown(with: try mouse(.leftMouseDown, center))
+        view.mouseUp(with: try mouse(.leftMouseUp, center))
+        #expect(!cancelled && result == nil)
+
+        let start = CGPoint(x: 40, y: view.bounds.midY)
+        let end = CGPoint(x: 220, y: start.y + 90)
+        view.mouseDown(with: try mouse(.leftMouseDown, start))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, end))
+        #expect(bar.isHidden)
+        try press(kVK_ANSI_5)
+        #expect(state.tool == .area)
+        view.mouseUp(with: try mouse(.leftMouseUp, end))
+        #expect(result?.size == CGSize(width: 180, height: 90))
+        view.resetOverlayState()
+        #expect(view.paletteView == nil && bar.superview == nil)
     }
 }
