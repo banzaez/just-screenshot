@@ -5,9 +5,18 @@ import CoreImage.CIFilterBuiltins
 import CoreText
 
 extension VideoAnnotationBurnIn {
-    // NSCache потокобезопасен; кэшируем только thread-safe CGImage бейджей клавиш (alpha = 1.0)
-    nonisolated(unsafe) private static let keystrokeBadgeCache: NSCache<NSString, CGImage> = {
-        let c = NSCache<NSString, CGImage>()
+    private final class CachedKeystrokeBadge: @unchecked Sendable {
+        let image: CGImage
+        let badgeSize: CGSize
+        init(image: CGImage, badgeSize: CGSize) {
+            self.image = image
+            self.badgeSize = badgeSize
+        }
+    }
+
+    // NSCache потокобезопасен; кэшируем thread-safe CGImage бейджей клавиш (alpha = 1.0) и их размер
+    nonisolated(unsafe) private static let keystrokeBadgeCache: NSCache<NSString, CachedKeystrokeBadge> = {
+        let c = NSCache<NSString, CachedKeystrokeBadge>()
         c.countLimit = 48
         return c
     }()
@@ -39,53 +48,41 @@ extension VideoAnnotationBurnIn {
         let clampedAlpha = min(1.0, max(0.0, alpha))
         guard clampedAlpha > 0.001 else { return image }
 
-        let uiScale = max(0.75, min(2.5, height / 720.0)) * CGFloat(size.rawValue)
-        let fontSize = 18.0 * uiScale
-        let font = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, fontSize, nil)
-        let textColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1.0)
-        let attrs: [CFString: Any] = [
-            kCTFontAttributeName: font,
-            kCTForegroundColorAttributeName: textColor
-        ]
-        guard let attrString = CFAttributedStringCreate(nil, text as CFString, attrs as CFDictionary) else {
-            return image
-        }
-        let line = CTLineCreateWithAttributedString(attrString)
-        var ascent: CGFloat = 0
-        var descent: CGFloat = 0
-        let textWidth = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
-        let textHeight = ascent + descent
-
-        let hPad = 20.0 * uiScale
-        let vPad = 12.0 * uiScale
-        let edgeMargin = max(12.0, 24.0 * max(0.75, min(2.5, height / 720.0)))
-        let badgeWidth = min(max(24.0, width - 16.0), textWidth + hPad * 2)
-        let badgeHeight = min(max(20.0, height - 16.0), textHeight + vPad * 2)
-
-        let badgeX: CGFloat
-        let badgeY: CGFloat
-        switch position {
-        case .bottomCenter:
-            badgeX = max(8.0, (width - badgeWidth) / 2.0)
-            badgeY = min(height - badgeHeight - 8.0, edgeMargin + 12.0)
-        case .bottomLeft:
-            badgeX = min(max(8.0, edgeMargin), max(8.0, width - badgeWidth - 8.0))
-            badgeY = min(height - badgeHeight - 8.0, edgeMargin + 12.0)
-        case .bottomRight:
-            badgeX = max(8.0, width - badgeWidth - edgeMargin)
-            badgeY = min(height - badgeHeight - 8.0, edgeMargin + 12.0)
-        case .topCenter:
-            badgeX = max(8.0, (width - badgeWidth) / 2.0)
-            badgeY = max(8.0, height - badgeHeight - edgeMargin - 12.0)
-        }
-
-        // Выделяем CGContext только под сам бейдж + тень вместо полного кадра (и кэшируем при alpha = 1.0)
+        let baseScale = max(0.75, min(2.5, height / 720.0))
+        let uiScale = baseScale * CGFloat(size.rawValue)
         let shadowPad = ceil(18.0 * uiScale)
+        let edgeMargin = max(12.0, 24.0 * baseScale)
         let cacheKey = "\(text)|\(Int(width.rounded()))x\(Int(height.rounded()))|\(String(format: "%.3f", uiScale))" as NSString
+
+        let badgeWidth: CGFloat
+        let badgeHeight: CGFloat
         let cgOverlay: CGImage
         if let cached = keystrokeBadgeCache.object(forKey: cacheKey) {
-            cgOverlay = cached
+            cgOverlay = cached.image
+            badgeWidth = cached.badgeSize.width
+            badgeHeight = cached.badgeSize.height
         } else {
+            let fontSize = 18.0 * uiScale
+            let font = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, fontSize, nil)
+            let textColor = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1.0)
+            let attrs: [CFString: Any] = [
+                kCTFontAttributeName: font,
+                kCTForegroundColorAttributeName: textColor
+            ]
+            guard let attrString = CFAttributedStringCreate(nil, text as CFString, attrs as CFDictionary) else {
+                return image
+            }
+            let line = CTLineCreateWithAttributedString(attrString)
+            var ascent: CGFloat = 0
+            var descent: CGFloat = 0
+            let textWidth = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
+            let textHeight = ascent + descent
+
+            let hPad = 20.0 * uiScale
+            let vPad = 12.0 * uiScale
+            badgeWidth = min(max(24.0, width - 16.0), textWidth + hPad * 2)
+            badgeHeight = min(max(20.0, height - 16.0), textHeight + vPad * 2)
+
             let overlayW = max(1, Int((badgeWidth + shadowPad * 2).rounded(.up)))
             let overlayH = max(1, Int((badgeHeight + shadowPad * 2).rounded(.up)))
             guard let ctx = makeOverlayContext(width: overlayW, height: overlayH) else {
@@ -114,8 +111,28 @@ extension VideoAnnotationBurnIn {
             CTLineDraw(line, ctx)
 
             guard let rendered = ctx.makeImage() else { return image }
-            keystrokeBadgeCache.setObject(rendered, forKey: cacheKey)
+            keystrokeBadgeCache.setObject(
+                CachedKeystrokeBadge(image: rendered, badgeSize: CGSize(width: badgeWidth, height: badgeHeight)),
+                forKey: cacheKey
+            )
             cgOverlay = rendered
+        }
+
+        let badgeX: CGFloat
+        let badgeY: CGFloat
+        switch position {
+        case .bottomCenter:
+            badgeX = max(8.0, (width - badgeWidth) / 2.0)
+            badgeY = min(height - badgeHeight - 8.0, edgeMargin + 12.0)
+        case .bottomLeft:
+            badgeX = min(max(8.0, edgeMargin), max(8.0, width - badgeWidth - 8.0))
+            badgeY = min(height - badgeHeight - 8.0, edgeMargin + 12.0)
+        case .bottomRight:
+            badgeX = max(8.0, width - badgeWidth - edgeMargin)
+            badgeY = min(height - badgeHeight - 8.0, edgeMargin + 12.0)
+        case .topCenter:
+            badgeX = max(8.0, (width - badgeWidth) / 2.0)
+            badgeY = max(8.0, height - badgeHeight - edgeMargin - 12.0)
         }
 
         var overlayCI = CIImage(cgImage: cgOverlay)

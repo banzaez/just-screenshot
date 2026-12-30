@@ -3,67 +3,87 @@ import SwiftUI
 /// Наглядная карточка статусов системных разрешений macOS в стиле Liquid Glass
 struct PermissionsStatusCard: View {
     var permissions = PermissionsMonitor.shared
+    @State private var isExpanded = false
+
+    private var shouldShowDetails: Bool {
+        !permissions.allGranted || isExpanded
+    }
 
     var body: some View {
         GlassCard {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
                     GlassSectionHeader(
                         title: L("permissions.header"),
-                        subtitle: L("permissions.subtitle"),
+                        subtitle: shouldShowDetails ? L("permissions.subtitle") : nil,
                         systemImage: headerIcon,
                         iconColor: headerColor
                     )
 
                     summaryBadge
+
+                    if permissions.allGranted {
+                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard permissions.allGranted else { return }
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isExpanded.toggle()
+                    }
                 }
 
-                GlassDivider()
-
-                permissionRow(
-                    icon: "display",
-                    iconColor: permissions.screenRecordingGranted ? StudioStyle.success : StudioStyle.warning,
-                    title: L("permissions.screen_recording.title"),
-                    description: L("permissions.screen_recording.desc"),
-                    isGranted: permissions.screenRecordingGranted,
-                    isRequired: true,
-                    actionTitle: L("permissions.grant"),
-                    actionIcon: "lock.open",
-                    onGrant: { permissions.requestScreenRecording() }
-                )
-
-                if !permissions.screenRecordingGranted {
-                    relaunchBanner
-                }
-
-                GlassDivider()
-
-                permissionRow(
-                    icon: "keyboard",
-                    iconColor: permissions.accessibilityGranted ? StudioStyle.success : .secondary,
-                    title: L("permissions.accessibility.title"),
-                    description: L("permissions.accessibility.desc"),
-                    isGranted: permissions.accessibilityGranted,
-                    isRequired: false,
-                    actionTitle: L("permissions.grant"),
-                    actionIcon: "hand.raised",
-                    onGrant: { permissions.requestAccessibility() }
-                )
-
-                if #available(macOS 15.0, *) {
+                if shouldShowDetails {
                     GlassDivider()
 
                     permissionRow(
-                        icon: "mic.fill",
-                        iconColor: permissions.microphoneGranted ? StudioStyle.success : .secondary,
-                        title: L("permissions.microphone.title"),
-                        description: L("permissions.microphone.desc"),
-                        isGranted: permissions.microphoneGranted,
+                        icon: "display",
+                        iconColor: permissions.screenRecordingGranted ? StudioStyle.success : StudioStyle.warning,
+                        title: L("permissions.screen_recording.title"),
+                        description: L("permissions.screen_recording.desc"),
+                        isGranted: permissions.screenRecordingGranted,
+                        isRequired: true,
+                        actionTitle: L("permissions.grant"),
+                        actionIcon: "lock.open",
+                        onGrant: { permissions.requestScreenRecording() }
+                    )
+
+                    if !permissions.screenRecordingGranted {
+                        relaunchBanner
+                    }
+
+                    GlassDivider()
+
+                    permissionRow(
+                        icon: "keyboard",
+                        iconColor: permissions.accessibilityGranted ? StudioStyle.success : .secondary,
+                        title: L("permissions.accessibility.title"),
+                        description: L("permissions.accessibility.desc"),
+                        isGranted: permissions.accessibilityGranted,
                         isRequired: false,
                         actionTitle: L("permissions.grant"),
-                        actionIcon: "mic",
-                        onGrant: { permissions.requestMicrophone() }
+                        actionIcon: "hand.raised",
+                        onGrant: { permissions.requestAccessibility() }
                     )
+
+                    if #available(macOS 15.0, *) {
+                        GlassDivider()
+
+                        permissionRow(
+                            icon: "mic.fill",
+                            iconColor: permissions.microphoneGranted ? StudioStyle.success : .secondary,
+                            title: L("permissions.microphone.title"),
+                            description: L("permissions.microphone.desc"),
+                            isGranted: permissions.microphoneGranted,
+                            isRequired: false,
+                            actionTitle: L("permissions.grant"),
+                            actionIcon: "mic",
+                            onGrant: { permissions.requestMicrophone() }
+                        )
+                    }
                 }
             }
         }
@@ -74,6 +94,7 @@ struct PermissionsStatusCard: View {
             guard !permissions.allGranted else { return }
             while !Task.isCancelled && !permissions.allGranted {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
+                guard !Task.isCancelled else { break }
                 permissions.refresh()
             }
         }

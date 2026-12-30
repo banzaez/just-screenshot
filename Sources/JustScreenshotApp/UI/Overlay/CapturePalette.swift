@@ -155,9 +155,18 @@ struct CapturePalette: View {
 
 private struct PaletteTileStyle: ButtonStyle {
     let selected: Bool
-    @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
+        PaletteTileBody(configuration: configuration, selected: selected)
+    }
+}
+
+private struct PaletteTileBody: View {
+    let configuration: ButtonStyle.Configuration
+    let selected: Bool
+    @State private var hovering = false
+
+    var body: some View {
         configuration.label
             .foregroundStyle(selected ? StudioStyle.highlight : .primary)
             .background(selected ? StudioStyle.selection : (hovering ? StudioStyle.field : .clear),

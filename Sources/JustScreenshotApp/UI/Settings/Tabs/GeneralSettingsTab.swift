@@ -5,22 +5,25 @@ struct GeneralSettingsTab: View {
     @Bindable var settings = AppSettings.shared
     var launchAtLogin = LaunchAtLoginManager.shared
     var updater = UpdaterManager.shared
+    var permissions = PermissionsMonitor.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             PermissionsStatusCard()
 
-            // Язык интерфейса
+            // Приложение и система (язык + автозапуск)
             GlassCard {
                 VStack(alignment: .leading, spacing: 14) {
                     GlassSectionHeader(
-                        title: L("settings.language.header"),
-                        subtitle: L("settings.language.description"),
-                        systemImage: "globe",
-                        iconColor: .blue
+                        title: L("settings.system.header"),
+                        systemImage: "macwindow.badge.plus",
+                        iconColor: .teal
                     )
 
                     HStack(spacing: 12) {
+                        Text(L("settings.language.header"))
+                            .font(.system(size: 12))
+                        Spacer()
                         Picker(L("settings.language.header"), selection: $settings.language) {
                             ForEach(AppLanguage.allCases) { lang in
                                 Text("\(lang.flagIcon)  \(lang.localizedName)")
@@ -29,22 +32,11 @@ struct GeneralSettingsTab: View {
                         }
                         .labelsHidden()
                         .pickerStyle(.menu)
-                        .frame(width: 240)
+                        .frame(width: 210)
                         .accessibilityLabel(L("settings.language.header"))
-
-                        Spacer()
                     }
-                }
-            }
 
-            // Система и запуск
-            GlassCard {
-                VStack(alignment: .leading, spacing: 14) {
-                    GlassSectionHeader(
-                        title: L("settings.system.header"),
-                        systemImage: "macwindow.badge.plus",
-                        iconColor: .teal
-                    )
+                    GlassDivider()
 
                     GlassToggleRow(
                         title: L("settings.launch_at_login"),
@@ -56,7 +48,7 @@ struct GeneralSettingsTab: View {
                 }
             }
 
-            // Скриншоты и захват
+            // Скриншоты, захват и сохранение
             GlassCard {
                 VStack(alignment: .leading, spacing: 14) {
                     GlassSectionHeader(
@@ -98,36 +90,17 @@ struct GeneralSettingsTab: View {
 
                     GlassDivider()
 
-                    HStack {
-                        Text(L("settings.export_format"))
-                            .font(.system(size: 12))
-                        Spacer()
-                        Picker("", selection: $settings.defaultExportFormat) {
-                            ForEach(AppSettings.ExportImageFormat.allCases) { fmt in
-                                Text(fmt.displayName).tag(fmt)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                        .frame(width: 190)
-                    }
-
-                    GlassDivider()
-
                     GlassToggleRow(
                         title: L("settings.play_sound"),
                         isOn: $settings.playSound
                     )
-                }
-            }
 
-            // Папка для сохранения по умолчанию
-            GlassCard {
-                VStack(alignment: .leading, spacing: 14) {
-                    GlassSectionHeader(
-                        title: L("settings.save_dir.header"),
-                        systemImage: "folder.fill",
-                        iconColor: .orange
+                    GlassDivider()
+
+                    GlassToggleRow(
+                        title: L("settings.auto_save"),
+                        subtitle: L("settings.auto_save_desc"),
+                        isOn: $settings.autoSaveCaptures
                     )
 
                     VStack(alignment: .leading, spacing: 10) {
@@ -165,7 +138,9 @@ struct GeneralSettingsTab: View {
 
                             GlassButton(title: L("settings.reveal_dir"), icon: "arrow.up.right.square") {
                                 let path = settings.defaultSaveDirectoryPath
-                                let url = path.isEmpty ? ImageExporter.defaultSaveDirectoryURL() : URL(fileURLWithPath: path, isDirectory: true)
+                                let url = path.isEmpty
+                                    ? FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
+                                    : URL(fileURLWithPath: path, isDirectory: true)
                                 if let url {
                                     NSWorkspace.shared.open(url)
                                 }
@@ -180,6 +155,65 @@ struct GeneralSettingsTab: View {
 
                             Spacer()
                         }
+                    }
+                }
+            }
+
+            // Запись экрана (только глобальные параметры, которых нет на панели записи)
+            GlassCard {
+                VStack(alignment: .leading, spacing: 14) {
+                    GlassSectionHeader(
+                        title: L("settings.recording.params"),
+                        systemImage: "record.circle.fill",
+                        iconColor: .red
+                    )
+
+                    GlassToggleRow(
+                        title: L("settings.recording.show_bar"),
+                        subtitle: L("settings.recording.show_bar_desc"),
+                        isOn: $settings.showFloatingBarDuringRecording
+                    )
+
+                    GlassDivider()
+
+                    GlassToggleRow(
+                        title: L("settings.recording.record_keystrokes"),
+                        subtitle: L("settings.recording.record_keystrokes_desc"),
+                        isOn: $settings.recordKeystrokes
+                    )
+
+                    if settings.recordKeystrokes && !permissions.accessibilityGranted {
+                        GlassDivider()
+
+                        HStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(.orange)
+                                .font(.system(size: 14))
+
+                            Text(L("settings.recording.accessibility_needed"))
+                                .font(.system(size: 11))
+                                .foregroundColor(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Spacer()
+
+                            GlassButton(
+                                title: L("settings.recording.accessibility_button"),
+                                icon: "lock.shield"
+                            ) {
+                                permissions.requestAccessibility()
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .padding(10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.orange.opacity(0.12))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.orange.opacity(0.3), lineWidth: 1)
+                        )
                     }
                 }
             }
@@ -236,6 +270,7 @@ struct GeneralSettingsTab: View {
         }
         .onAppear {
             launchAtLogin.refreshStatus()
+            permissions.refresh()
         }
     }
 

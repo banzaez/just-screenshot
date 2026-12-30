@@ -1,6 +1,7 @@
 import Foundation
 import Carbon
 import Observation
+import UniformTypeIdentifiers
 
 /// Сервис настроек приложения
 @Observable
@@ -14,6 +15,7 @@ public final class AppSettings {
         static let showQuickAccessHUD = "settings_showQuickAccessHUD"
         static let hudLifetimeSeconds = "settings_hudLifetimeSeconds"
         static let defaultExportFormat = "settings_defaultExportFormat"
+        static let autoSaveCaptures = "settings_autoSaveCaptures"
         static let hasCompletedOnboarding = "settings_hasCompletedOnboarding"
         static let defaultSaveDirectory = "settings_defaultSaveDirectory"
         static let captureShortcut = "settings_captureShortcut"
@@ -51,6 +53,31 @@ public final class AppSettings {
 
         public var id: String { rawValue }
         public var displayName: String { rawValue.uppercased() }
+
+        public var fileExtension: String {
+            switch self {
+            case .png: return "png"
+            case .jpeg: return "jpg"
+            case .webp: return "webp"
+            }
+        }
+
+        public var utType: UTType {
+            switch self {
+            case .png: return .png
+            case .jpeg: return .jpeg
+            case .webp: return UTType(filenameExtension: "webp") ?? .data
+            }
+        }
+
+        public static func from(fileExtension ext: String) -> ExportImageFormat? {
+            switch ext.lowercased() {
+            case "png": return .png
+            case "jpg", "jpeg": return .jpeg
+            case "webp": return .webp
+            default: return nil
+            }
+        }
     }
 
     public var showQuickAccessHUD: Bool {
@@ -62,9 +89,14 @@ public final class AppSettings {
         didSet { defaults.set(hudLifetimeSeconds, forKey: Keys.hudLifetimeSeconds) }
     }
 
-    /// Формат сохранения скриншотов по умолчанию
+    /// Формат сохранения скриншотов по умолчанию (запоминает последний выбор в редакторе)
     public var defaultExportFormat: ExportImageFormat {
         didSet { defaults.set(defaultExportFormat.rawValue, forKey: Keys.defaultExportFormat) }
+    }
+
+    /// Автоматически сохранять каждый снимок в выбранную папку по умолчанию
+    public var autoSaveCaptures: Bool {
+        didSet { defaults.set(autoSaveCaptures, forKey: Keys.autoSaveCaptures) }
     }
 
     public var hasCompletedOnboarding: Bool {
@@ -136,6 +168,7 @@ public final class AppSettings {
         self.showQuickAccessHUD = defaults.object(forKey: Keys.showQuickAccessHUD) as? Bool ?? true
         self.hudLifetimeSeconds = defaults.object(forKey: Keys.hudLifetimeSeconds) as? Int ?? 9
         self.defaultExportFormat = ExportImageFormat(rawValue: defaults.string(forKey: Keys.defaultExportFormat) ?? "") ?? .png
+        self.autoSaveCaptures = defaults.object(forKey: Keys.autoSaveCaptures) as? Bool ?? false
         self.hasCompletedOnboarding = defaults.bool(forKey: Keys.hasCompletedOnboarding)
 
         let defaultMovies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first?.path ?? ""

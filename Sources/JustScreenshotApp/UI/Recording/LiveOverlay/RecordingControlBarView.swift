@@ -15,6 +15,7 @@ public struct RecordingControlBarView: View {
     var onPauseResume: () -> Void
     var onStop: () -> Void
     var onCancel: () -> Void
+    var onLayoutChange: () -> Void
     
     public init(
         windowManager: AppWindowManager = .shared,
@@ -24,7 +25,8 @@ public struct RecordingControlBarView: View {
         onToggleDimming: @escaping () -> Void = {},
         onPauseResume: @escaping () -> Void,
         onStop: @escaping () -> Void,
-        onCancel: @escaping () -> Void
+        onCancel: @escaping () -> Void,
+        onLayoutChange: @escaping () -> Void = {}
     ) {
         self.windowManager = windowManager
         self.onStartRecording = onStartRecording
@@ -34,6 +36,7 @@ public struct RecordingControlBarView: View {
         self.onPauseResume = onPauseResume
         self.onStop = onStop
         self.onCancel = onCancel
+        self.onLayoutChange = onLayoutChange
     }
     
     private var formattedTime: String {
@@ -60,6 +63,11 @@ public struct RecordingControlBarView: View {
         .background(StudioStyle.FloatingPanel(shape: Capsule()))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .preferredColorScheme(.dark)
+        .onChange(of: settings.recordingFrameRate) { _, _ in onLayoutChange() }
+        .onChange(of: settings.recordingCountdownSeconds) { _, _ in onLayoutChange() }
+        .onChange(of: windowManager.recordingRect.size) { _, _ in onLayoutChange() }
+        .onChange(of: windowManager.isRecordingPaused) { _, _ in onLayoutChange() }
+        .onChange(of: Int(windowManager.recordingDuration) >= 3600) { _, _ in onLayoutChange() }
     }
     
     // MARK: - Панель настройки перед записью (Setup Mode)
@@ -86,26 +94,43 @@ public struct RecordingControlBarView: View {
                     onRequestNewArea()
                 }
             } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "aspectratio")
-                        .font(.system(size: 11, weight: .semibold))
-                    Text("\(Int(windowManager.recordingRect.width)) × \(Int(windowManager.recordingRect.height))")
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .lineLimit(1)
-                        .fixedSize()
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .bold))
-                }
-                .foregroundColor(.white)
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .background(Color.white.opacity(0.12))
-                .cornerRadius(7)
+                setupMenuLabel(
+                    icon: "aspectratio",
+                    text: "\(Int(windowManager.recordingRect.width)) × \(Int(windowManager.recordingRect.height))",
+                    horizontalPadding: 12
+                )
             }
             .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
             .fixedSize()
             .help(L("recording.bar.presets"))
             .accessibilityLabel(L("recording.bar.presets"))
+
+            // Выбор частоты кадров (FPS)
+            Menu {
+                ForEach(AppSettings.supportedRecordingFrameRates, id: \.self) { fps in
+                    Button {
+                        settings.recordingFrameRate = fps
+                    } label: {
+                        if settings.recordingFrameRate == fps {
+                            Label("\(fps) fps", systemImage: "checkmark")
+                        } else {
+                            Text("\(fps) fps")
+                        }
+                    }
+                }
+            } label: {
+                setupMenuLabel(
+                    icon: nil,
+                    text: "\(settings.recordingFrameRate) fps",
+                    horizontalPadding: 10
+                )
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(L("settings.recording.fps"))
+            .accessibilityLabel(L("settings.recording.fps"))
             
             Divider()
                 .frame(height: 20)
@@ -114,21 +139,14 @@ public struct RecordingControlBarView: View {
             // Настройки записи (переключатели)
             HStack(spacing: 9) {
                 // Затемнение экрана вокруг области записи
-                Button(action: {
+                setupCircleToggle(
+                    icon: settings.dimOutsideRecordingArea ? "circle.lefthalf.filled" : "circle",
+                    isActive: settings.dimOutsideRecordingArea,
+                    helpKey: "recording.bar.dim_help"
+                ) {
                     settings.dimOutsideRecordingArea.toggle()
                     onToggleDimming()
-                }) {
-                    Image(systemName: settings.dimOutsideRecordingArea ? "circle.lefthalf.filled" : "circle")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(settings.dimOutsideRecordingArea ? .white : .white.opacity(0.45))
-                        .frame(width: 32, height: 32)
-                        .background(settings.dimOutsideRecordingArea ? StudioStyle.accent : Color.white.opacity(0.1))
-                        .clipShape(Circle())
                 }
-                .buttonStyle(.plain)
-                .fixedSize()
-                .help(L("recording.bar.dim_help"))
-                .accessibilityLabel(L("recording.bar.dim_help"))
                 
                 // Таймер обратного отсчета (0с или 3с)
                 Button(action: {
@@ -156,37 +174,23 @@ public struct RecordingControlBarView: View {
                 .accessibilityLabel(L("recording.bar.countdown_help"))
 
                 // Запись системного звука (по умолчанию выкл)
-                Button(action: {
+                setupCircleToggle(
+                    icon: settings.recordSystemAudio ? "speaker.wave.2.fill" : "speaker.slash",
+                    isActive: settings.recordSystemAudio,
+                    helpKey: "settings.recording.system_audio"
+                ) {
                     settings.recordSystemAudio.toggle()
-                }) {
-                    Image(systemName: settings.recordSystemAudio ? "speaker.wave.2.fill" : "speaker.slash")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(settings.recordSystemAudio ? .white : .white.opacity(0.45))
-                        .frame(width: 32, height: 32)
-                        .background(settings.recordSystemAudio ? StudioStyle.accent : Color.white.opacity(0.1))
-                        .clipShape(Circle())
                 }
-                .buttonStyle(.plain)
-                .fixedSize()
-                .help(L("settings.recording.system_audio"))
-                .accessibilityLabel(L("settings.recording.system_audio"))
 
                 // Запись микрофона (macOS 15+, по умолчанию выкл)
                 if #available(macOS 15.0, *) {
-                    Button(action: {
+                    setupCircleToggle(
+                        icon: settings.recordMicrophone ? "mic.fill" : "mic.slash",
+                        isActive: settings.recordMicrophone,
+                        helpKey: "settings.recording.microphone"
+                    ) {
                         settings.recordMicrophone.toggle()
-                    }) {
-                        Image(systemName: settings.recordMicrophone ? "mic.fill" : "mic.slash")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(settings.recordMicrophone ? .white : .white.opacity(0.45))
-                            .frame(width: 32, height: 32)
-                            .background(settings.recordMicrophone ? StudioStyle.accent : Color.white.opacity(0.1))
-                            .clipShape(Circle())
                     }
-                    .buttonStyle(.plain)
-                    .fixedSize()
-                    .help(L("settings.recording.microphone"))
-                    .accessibilityLabel(L("settings.recording.microphone"))
                 }
             }
             .fixedSize()
@@ -236,6 +240,48 @@ public struct RecordingControlBarView: View {
         }
     }
     
+    // MARK: - Helpers
+
+    private func setupMenuLabel(icon: String?, text: String, horizontalPadding: CGFloat) -> some View {
+        HStack(spacing: icon == nil ? 4 : 6) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            Text(text)
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .lineLimit(1)
+                .fixedSize()
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .bold))
+        }
+        .foregroundColor(.white)
+        .padding(.horizontal, horizontalPadding)
+        .frame(height: 32)
+        .background(Color.white.opacity(0.12))
+        .cornerRadius(7)
+    }
+
+    private func setupCircleToggle(
+        icon: String,
+        isActive: Bool,
+        helpKey: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(isActive ? .white : .white.opacity(0.45))
+                .frame(width: 32, height: 32)
+                .background(isActive ? StudioStyle.accent : Color.white.opacity(0.1))
+                .clipShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(L(helpKey))
+        .accessibilityLabel(L(helpKey))
+    }
+
     // MARK: - Панель во время записи (Active Recording Mode)
     
     private var activeRecordingBar: some View {

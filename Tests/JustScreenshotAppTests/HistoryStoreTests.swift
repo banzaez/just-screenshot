@@ -250,4 +250,378 @@ extension IsolatedHistoryStoreTests {
         reloaded.pruneMissingFiles()
         #expect(reloaded.entries.isEmpty)
     }
+
+    @Test @MainActor func nonDestructiveEditorSourceRoundTripAndNoDuplicateBackdrop() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("HistorySidecar-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = HistoryStore(directory: dir, observeTermination: false)
+
+        let id = UUID()
+        let baseSize = CGSize(width: 120, height: 80)
+        let baseImage = makeSolidNSImage(size: baseSize, color: .white, scale: 2.0)
+        let model = AnnotationEditorModel(capturedItem: CapturedItem(id: id, image: baseImage, rect: .zero))
+        model.showBackdrop = true
+        model.backdropPreset = .ocean
+        model.backdropPadding = 24
+        model.backdropCornerRadius = 16
+        model.backdropShadowRadius = 18
+        model.addShadow = true
+        model.showWindowFrame = true
+        model.appendItem(AnnotationItem(tool: .arrow, startPoint: CGPoint(x: 10, y: 10), endPoint: CGPoint(x: 60, y: 40), color: .green, lineWidth: 5))
+        model.appendItem(AnnotationItem(tool: .counter, startPoint: CGPoint(x: 30, y: 30), endPoint: CGPoint(x: 30, y: 30), counterNumber: 3, fontSize: 18))
+
+        let firstRender = model.renderFinalImage()
+        let expectedSize = CGSize(width: baseSize.width + 48, height: baseSize.height + WindowTitlebarSpec.height + 48)
+        #expect(abs(firstRender.size.width - expectedSize.width) < 0.5)
+        #expect(abs(firstRender.size.height - expectedSize.height) < 0.5)
+
+        let exportedState = model.exportEditorState()
+        let entry = try #require(store.updateImage(firstRender, for: id, sourceImage: model.currentBaseImage, editorState: exportedState))
+        await store.waitForPendingWrite(id: id)
+        store.flushPendingWrites()
+
+        // Проверяем, что sidecar-файлы созданы
+        #expect(FileManager.default.fileExists(atPath: store.sourceImageURL(for: entry).path))
+        #expect(FileManager.default.fileExists(atPath: store.editorStateURL(for: entry).path))
+
+        // Перезагрузка хранилища и повторное открытие редактора
+        let reloaded = HistoryStore(directory: dir, observeTermination: false)
+        let restored = try #require(reloaded.loadEditorSource(forID: id))
+        #expect(abs(restored.image.size.width - baseSize.width) < 0.5)
+        #expect(abs(restored.image.size.height - baseSize.height) < 0.5)
+        #expect(restored.state == exportedState)
+
+        let reopenedModel = AnnotationEditorModel(
+            capturedItem: CapturedItem(id: id, image: restored.image, rect: .zero),
+            restoredState: restored.state
+        )
+        #expect(reopenedModel.items.count == 2)
+        #expect(reopenedModel.nextCounterNumber == 4)
+        #expect(reopenedModel.backdropPreset == .ocean)
+        #expect(reopenedModel.showWindowFrame == true)
+
+        let secondRender = reopenedModel.renderFinalImage()
+        #expect(abs(secondRender.size.width - firstRender.size.width) < 0.5)
+        #expect(abs(secondRender.size.height - firstRender.size.height) < 0.5)
+    }
+
+    @Test @MainActor func rapidDoubleUpdateStillPersistsSidecarsAndPreservesOriginalSource() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("HistoryDoubleSave-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = HistoryStore(directory: dir, observeTermination: false)
+
+        let id = UUID()
+        let src1 = makeSolidNSImage(size: CGSize(width: 100, height: 80), color: .red)
+        let state1 = AnnotationEditorState(
+            items: [],
+            nextCounterNumber: 1,
+            showBackdrop: true,
+            backdropPresetKey: BackdropPreset.aurora.storageKey,
+            backdropPadding: 20,
+            backdropCornerRadius: 12,
+            backdropShadowRadius: 24,
+            addShadow: true,
+            showWindowFrame: false,
+            sourcePointSize: src1.size
+        )
+        let state2 = AnnotationEditorState(
+            items: [],
+            nextCounterNumber: 2,
+            showBackdrop: false,
+            backdropPresetKey: BackdropPreset.graphite.storageKey,
+            backdropPadding: 10,
+            backdropCornerRadius: 8,
+            backdropShadowRadius: 12,
+            addShadow: false,
+            showWindowFrame: true,
+            sourcePointSize: src1.size
+        )
+
+        _ = store.updateImage(src1, for: id, sourceImage: src1, editorState: state1)
+        _ = store.updateImage(src1, for: id, sourceImage: src1, editorState: state2)
+        await store.waitForPendingWrite(id: id)
+
+        let entry = try #require(store.entries.first(where: { $0.id == id }))
+        #expect(FileManager.default.fileExists(atPath: store.sourceImageURL(for: entry).path))
+        #expect(FileManager.default.fileExists(atPath: store.editorStateURL(for: entry).path))
+        let loaded = try #require(store.loadEditorSource(forID: id))
+        #expect(loaded.state == state2)
+
+        // Последующее сохранение не перезаписывает уже сохранённый оригинал .source.png
+        let cropped = makeSolidNSImage(size: CGSize(width: 50, height: 40), color: .green)
+        _ = store.updateImage(cropped, for: id, sourceImage: cropped, editorState: state2)
+        await store.waitForPendingWrite(id: id)
+
+        let reloaded = HistoryStore(directory: dir, observeTermination: false)
+        let afterUpdate = try #require(reloaded.loadEditorSource(forID: id))
+        #expect(abs(afterUpdate.image.size.width - 100) < 0.5)
+        #expect(abs(afterUpdate.image.size.height - 80) < 0.5)
+    }
+
+    @Test @MainActor func pruneMissingFilesCleansOrphanedSidecars() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("HistoryPruneSidecar-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = HistoryStore(directory: dir, observeTermination: false)
+
+        let id = UUID()
+        let img = makeSolidNSImage(size: CGSize(width: 40, height: 40), color: .blue)
+        let state = AnnotationEditorState(
+            items: [],
+            nextCounterNumber: 1,
+            showBackdrop: true,
+            backdropPresetKey: BackdropPreset.aurora.storageKey,
+            backdropPadding: 16,
+            backdropCornerRadius: 10,
+            backdropShadowRadius: 12,
+            addShadow: true,
+            showWindowFrame: false,
+            sourcePointSize: img.size
+        )
+        let entry = try #require(store.updateImage(img, for: id, sourceImage: img, editorState: state))
+        await store.waitForPendingWrite(id: id)
+
+        let pngURL = store.fileURL(for: entry)
+        let srcURL = store.sourceImageURL(for: entry)
+        let editsURL = store.editorStateURL(for: entry)
+        try FileManager.default.removeItem(at: pngURL)
+
+        store.pruneMissingFiles()
+        #expect(store.entries.isEmpty)
+        for _ in 0..<20 {
+            if !FileManager.default.fileExists(atPath: srcURL.path)
+                && !FileManager.default.fileExists(atPath: editsURL.path) {
+                break
+            }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        #expect(!FileManager.default.fileExists(atPath: srcURL.path))
+        #expect(!FileManager.default.fileExists(atPath: editsURL.path))
+    }
+
+    @Test @MainActor func clearRemovesSidecarFiles() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("HistoryClearSidecar-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = HistoryStore(directory: dir, observeTermination: false)
+
+        let id = UUID()
+        let img = makeSolidNSImage(size: CGSize(width: 40, height: 40), color: .blue)
+        let state = AnnotationEditorState(
+            items: [],
+            nextCounterNumber: 1,
+            showBackdrop: true,
+            backdropPresetKey: BackdropPreset.aurora.storageKey,
+            backdropPadding: 16,
+            backdropCornerRadius: 10,
+            backdropShadowRadius: 12,
+            addShadow: true,
+            showWindowFrame: false,
+            sourcePointSize: img.size
+        )
+        let entry = try #require(store.updateImage(img, for: id, sourceImage: img, editorState: state))
+        await store.waitForPendingWrite(id: id)
+
+        let pngURL = store.fileURL(for: entry)
+        let srcURL = store.sourceImageURL(for: entry)
+        let editsURL = store.editorStateURL(for: entry)
+        #expect(FileManager.default.fileExists(atPath: pngURL.path))
+        #expect(FileManager.default.fileExists(atPath: srcURL.path))
+        #expect(FileManager.default.fileExists(atPath: editsURL.path))
+
+        store.clear()
+        // Даём фоновой задаче удаления завершиться
+        for _ in 0..<20 {
+            if !FileManager.default.fileExists(atPath: pngURL.path)
+                && !FileManager.default.fileExists(atPath: srcURL.path)
+                && !FileManager.default.fileExists(atPath: editsURL.path) {
+                break
+            }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        #expect(!FileManager.default.fileExists(atPath: pngURL.path))
+        #expect(!FileManager.default.fileExists(atPath: srcURL.path))
+        #expect(!FileManager.default.fileExists(atPath: editsURL.path))
+    }
+
+    @Test @MainActor func nonDestructiveCropPreservesOriginalSourceAndCanReset() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("HistoryCropRestore-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = HistoryStore(directory: dir, observeTermination: false)
+
+        let id = UUID()
+        let originalSize = CGSize(width: 200, height: 100)
+        let original = makeSolidNSImage(size: originalSize, color: .white, scale: 2.0)
+        let model = AnnotationEditorModel(capturedItem: CapturedItem(id: id, image: original, rect: .zero))
+        model.showBackdrop = false
+        model.showWindowFrame = false
+        model.appendItem(AnnotationItem(tool: .arrow, startPoint: CGPoint(x: 60, y: 30), endPoint: CGPoint(x: 120, y: 70)))
+
+        model.cropRect = CGRect(x: 0.25, y: 0.2, width: 0.5, height: 0.6)
+        model.applyCrop()
+        #expect(model.isCropped)
+        #expect(abs(model.currentBaseImage.size.width - 100) < 0.5)
+        #expect(abs(model.currentBaseImage.size.height - 60) < 0.5)
+        #expect(abs(model.items[0].startPoint.x - 10) < 0.5)
+        #expect(abs(model.items[0].startPoint.y - 10) < 0.5)
+
+        let rendered = model.renderFinalImage()
+        _ = store.updateImage(rendered, for: id, sourceImage: model.capturedItem.image, editorState: model.exportEditorState())
+        await store.waitForPendingWrite(id: id)
+        store.flushPendingWrites()
+
+        // Перезагрузка хранилища: .source.png должен оставаться оригинальным (200x100)
+        let reloaded = HistoryStore(directory: dir, observeTermination: false)
+        let restored = try #require(reloaded.loadEditorSource(forID: id))
+        #expect(abs(restored.image.size.width - originalSize.width) < 0.5)
+        #expect(abs(restored.image.size.height - originalSize.height) < 0.5)
+        #expect(restored.state.appliedCropRect != nil)
+
+        let reopened = AnnotationEditorModel(
+            capturedItem: CapturedItem(id: id, image: restored.image, rect: .zero),
+            restoredState: restored.state
+        )
+        #expect(reopened.isCropped)
+        #expect(abs(reopened.currentBaseImage.size.width - 100) < 0.5)
+        #expect(abs(reopened.currentBaseImage.size.height - 60) < 0.5)
+        #expect(abs(reopened.items[0].startPoint.x - 10) < 0.5)
+        #expect(abs(reopened.items[0].startPoint.y - 10) < 0.5)
+
+        // Сброс кропа возвращает оригинальный кадр и координаты аннотации
+        reopened.resetCrop()
+        #expect(!reopened.isCropped)
+        #expect(abs(reopened.currentBaseImage.size.width - originalSize.width) < 0.5)
+        #expect(abs(reopened.currentBaseImage.size.height - originalSize.height) < 0.5)
+        #expect(abs(reopened.items[0].startPoint.x - 60) < 0.5)
+        #expect(abs(reopened.items[0].startPoint.y - 30) < 0.5)
+        #expect(abs(reopened.items[0].endPoint.x - 120) < 0.5)
+        #expect(abs(reopened.items[0].endPoint.y - 70) < 0.5)
+    }
+
+    @Test @MainActor func persistedUndoRedoHistoryWorksAcrossReopen() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("HistoryUndoPersist-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = HistoryStore(directory: dir, observeTermination: false)
+
+        let id = UUID()
+        let originalSize = CGSize(width: 200, height: 100)
+        let original = makeSolidNSImage(size: originalSize, color: .white, scale: 2.0)
+        let model = AnnotationEditorModel(capturedItem: CapturedItem(id: id, image: original, rect: .zero))
+        model.showBackdrop = false
+        model.showWindowFrame = false
+
+        // Шаг 1: стрелка
+        model.appendItem(AnnotationItem(tool: .arrow, startPoint: CGPoint(x: 60, y: 30), endPoint: CGPoint(x: 120, y: 70)))
+        // Шаг 2: кроп (0.25, 0.2, 0.5, 0.6) -> offset (50, 20), size (100, 60)
+        model.cropRect = CGRect(x: 0.25, y: 0.2, width: 0.5, height: 0.6)
+        model.applyCrop()
+        // Шаг 3: счётчик
+        model.appendItem(AnnotationItem(tool: .counter, startPoint: CGPoint(x: 20, y: 20), endPoint: CGPoint(x: 20, y: 20), counterNumber: model.nextCounterNumber))
+        // Откат шага 3 -> есть и Undo, и Redo
+        model.undo()
+        #expect(model.canUndo)
+        #expect(model.canRedo)
+        #expect(model.items.count == 1)
+
+        let rendered = model.renderFinalImage()
+        _ = store.updateImage(rendered, for: id, sourceImage: model.capturedItem.image, editorState: model.exportEditorState())
+        await store.waitForPendingWrite(id: id)
+        store.flushPendingWrites()
+
+        // Перезагружаем хранилище и открываем заново
+        let reloaded = HistoryStore(directory: dir, observeTermination: false)
+        let restored = try #require(reloaded.loadEditorSource(forID: id))
+        let reopened = AnnotationEditorModel(
+            capturedItem: CapturedItem(id: id, image: restored.image, rect: .zero),
+            restoredState: restored.state
+        )
+
+        #expect(reopened.canUndo)
+        #expect(reopened.canRedo)
+        #expect(reopened.isCropped)
+        #expect(reopened.items.count == 1)
+
+        // Redo возвращает счётчик
+        reopened.redo()
+        #expect(reopened.items.count == 2)
+        #expect(!reopened.canRedo)
+
+        // Undo убирает счётчик (кроп остаётся)
+        reopened.undo()
+        #expect(reopened.items.count == 1)
+        #expect(reopened.isCropped)
+        #expect(abs(reopened.currentBaseImage.size.width - 100) < 0.5)
+
+        // Undo откатывает кроп к оригиналу 200×100 и возвращает координаты стрелки
+        reopened.undo()
+        #expect(!reopened.isCropped)
+        #expect(abs(reopened.currentBaseImage.size.width - originalSize.width) < 0.5)
+        #expect(abs(reopened.currentBaseImage.size.height - originalSize.height) < 0.5)
+        #expect(abs(reopened.items[0].startPoint.x - 60) < 0.5)
+        #expect(abs(reopened.items[0].startPoint.y - 30) < 0.5)
+
+        // Undo удаляет стрелку -> стек пуст
+        reopened.undo()
+        #expect(reopened.items.isEmpty)
+        #expect(!reopened.canUndo)
+    }
+
+    @Test @MainActor func favoritesPersistAndArePreservedOnUpdate() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("HistoryFav-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = HistoryStore(directory: dir, observeTermination: false)
+        let id = UUID()
+        let img = makeSolidNSImage(size: NSSize(width: 64, height: 48), color: .systemBlue)
+        let entry = try #require(store.add(img, id: id))
+        #expect(!entry.isFavorite)
+
+        store.toggleFavorite(id: id)
+        #expect(store.entries.first(where: { $0.id == id })?.isFavorite == true)
+
+        let updatedImg = makeSolidNSImage(size: NSSize(width: 64, height: 48), color: .systemGreen)
+        store.updateImage(updatedImg, for: id)
+        #expect(store.entries.first(where: { $0.id == id })?.isFavorite == true)
+
+        store.flushPendingWrites()
+
+        let reloaded = HistoryStore(directory: dir, observeTermination: false)
+        #expect(reloaded.entries.first(where: { $0.id == id })?.isFavorite == true)
+    }
+
+    @Test @MainActor func favoritesAreProtectedFromEviction() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("HistoryEvict-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = HistoryStore(directory: dir, observeTermination: false, maxEntries: 2)
+        let favID = UUID()
+        let secondID = UUID()
+        let thirdID = UUID()
+
+        _ = store.add(makeSolidNSImage(size: NSSize(width: 32, height: 32), color: .red), id: favID)
+        store.toggleFavorite(id: favID)
+        _ = store.add(makeSolidNSImage(size: NSSize(width: 32, height: 32), color: .green), id: secondID)
+        _ = store.add(makeSolidNSImage(size: NSSize(width: 32, height: 32), color: .blue), id: thirdID)
+
+        #expect(store.entries.count == 2)
+        #expect(store.contains(id: favID))
+        #expect(store.contains(id: thirdID))
+        #expect(!store.contains(id: secondID))
+    }
+
+    @Test @MainActor func ocrTextPersistsAndStorageBytesAreCalculated() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("HistoryOCR-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = HistoryStore(directory: dir, observeTermination: false)
+        let id = UUID()
+        _ = store.add(makeSolidNSImage(size: NSSize(width: 80, height: 60), color: .white), id: id)
+        store.setOCRText("Invoice 2026-1234", for: id)
+        await store.waitForPendingWrite(id: id)
+
+        let totalBytes = await store.calculateTotalStorageBytes()
+        #expect(totalBytes > 0)
+
+        store.flushPendingWrites()
+        let reloaded = HistoryStore(directory: dir, observeTermination: false)
+        #expect(reloaded.entries.first(where: { $0.id == id })?.ocrText == "Invoice 2026-1234")
+    }
 }

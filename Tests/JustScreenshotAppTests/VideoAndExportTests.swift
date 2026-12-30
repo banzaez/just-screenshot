@@ -357,4 +357,10 @@ extension VideoAndAnimatedExportTests {
             #expect(writer.status == .failed)
         }
     }
+
+    @Test @MainActor func videoEditorExportOptionsPreservesNaturalFPSByDefault() {
+        let model = VideoEditorModel(videoURL: URL(fileURLWithPath: "/tmp/nonexistent-test-video.mp4"))
+        defer { model.cleanup() }
+        #expect(model.currentExportOptions().outputFPS == nil)
+    }
 }

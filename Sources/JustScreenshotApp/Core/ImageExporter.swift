@@ -1,5 +1,6 @@
 import Cocoa
 import UniformTypeIdentifiers
+import webp
 
 /// Утилиты для работы с изображениями и буфером обмена
 public enum ImageExporter {
@@ -18,21 +19,40 @@ public enum ImageExporter {
         return nil
     }
 
+    /// Читаемое имя файла с датой и временем: например "Screenshot 2026-12-30 20.01.48.png"
+    nonisolated public static func formattedFilename(
+        prefix: String = "Screenshot",
+        format: AppSettings.ExportImageFormat = .png,
+        date: Date = Date()
+    ) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        let timestamp = formatter.string(from: date)
+        return "\(prefix) \(timestamp).\(format.fileExtension)"
+    }
+
     /// Сохранение изображения через нативный NSSavePanel. Возвращает true, если файл успешно записан
     @MainActor
     @discardableResult
-    public static func saveImageWithDialog(_ image: NSImage, defaultName: String = "Screenshot") -> Bool {
+    public static func saveImageWithDialog(
+        _ image: NSImage,
+        defaultName: String = "Screenshot",
+        format: AppSettings.ExportImageFormat? = nil
+    ) -> Bool {
+        let fmt = format ?? AppSettings.shared.defaultExportFormat
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
+        panel.allowedContentTypes = [fmt.utType]
         panel.canCreateDirectories = true
         panel.directoryURL = defaultSaveDirectoryURL()
-        panel.nameFieldStringValue = "\(defaultName)-\(Int(Date().timeIntervalSince1970)).png"
+        panel.nameFieldStringValue = formattedFilename(prefix: defaultName, format: fmt)
 
         NSApp.activate()
         guard panel.runModal() == .OK, let url = panel.url else {
             return false
         }
-        guard saveImage(image, to: url) else {
+        let chosenFormat = AppSettings.ExportImageFormat.from(fileExtension: url.pathExtension) ?? fmt
+        guard saveImage(image, to: url, format: chosenFormat) else {
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = L("video_editor.export_error")
@@ -86,19 +106,122 @@ public enum ImageExporter {
         return data as Data
     }
 
-    /// Атомарная запись NSImage в PNG файл по URL
+    /// Потокобезопасное кодирование CGImage в PNG, JPEG или WebP
+    nonisolated public static func encode(
+        _ cgImage: CGImage,
+        format: AppSettings.ExportImageFormat,
+        quality: Double = 0.9
+    ) -> Data? {
+        switch format {
+        case .png:
+            return pngData(from: cgImage)
+        case .jpeg:
+            return jpegData(from: cgImage, quality: quality)
+        case .webp:
+            return webpData(from: cgImage, quality: quality)
+        }
+    }
+
+    /// Кодирование NSImage в PNG, JPEG или WebP
+    @MainActor
+    public static func encode(
+        _ image: NSImage,
+        format: AppSettings.ExportImageFormat,
+        quality: Double = 0.9
+    ) -> Data? {
+        guard let cgImage = cgImage(from: image) else {
+            return nil
+        }
+        return encode(cgImage, format: format, quality: quality)
+    }
+
+    nonisolated private static func jpegData(from cgImage: CGImage, quality: Double) -> Data? {
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 0 else { return nil }
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else {
+            return nil
+        }
+        // Белая подложка, чтобы прозрачные углы и тени не становились чёрными в JPEG
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let opaqueImage = ctx.makeImage() else { return nil }
+
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            data as CFMutableData,
+            "public.jpeg" as CFString,
+            1,
+            nil
+        ) else {
+            return nil
+        }
+        let clampedQuality = max(0.1, min(1.0, quality))
+        let options = [kCGImageDestinationLossyCompressionQuality: clampedQuality] as CFDictionary
+        CGImageDestinationAddImage(destination, opaqueImage, options)
+        guard CGImageDestinationFinalize(destination) else {
+            return nil
+        }
+        return data as Data
+    }
+
+    nonisolated private static func webpData(from cgImage: CGImage, quality: Double) -> Data? {
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 0 else { return nil }
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return nil
+        }
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let rgbaImage = ctx.makeImage() else { return nil }
+        let config = WebpEncoderConfig.preset(.picture, quality: Float(max(1, min(100, quality * 100))))
+        do {
+            return try WebPEncoder().encode(RGBA: rgbaImage, config: config)
+        } catch {
+            AppLogger.export.error("Failed to encode WebP: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
+    /// Атомарная запись NSImage в файл по URL (формат определяется параметром или расширением файла)
     @MainActor
     @discardableResult
-    public static func saveImage(_ image: NSImage, to url: URL) -> Bool {
-        guard let png = pngData(from: image) else {
-            AppLogger.export.error("Failed to encode PNG for \(url.path, privacy: .public)")
+    public static func saveImage(
+        _ image: NSImage,
+        to url: URL,
+        format: AppSettings.ExportImageFormat? = nil,
+        quality: Double = 0.9
+    ) -> Bool {
+        let resolvedFormat = format ?? AppSettings.ExportImageFormat.from(fileExtension: url.pathExtension) ?? .png
+        guard let data = encode(image, format: resolvedFormat, quality: quality) else {
+            AppLogger.export.error("Failed to encode \(resolvedFormat.displayName, privacy: .public) for \(url.path, privacy: .public)")
             return false
         }
         do {
-            try png.write(to: url, options: .atomic)
+            try data.write(to: url, options: .atomic)
             return true
         } catch {
-            AppLogger.export.error("Failed to save PNG to \(url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            AppLogger.export.error("Failed to save \(resolvedFormat.displayName, privacy: .public) to \(url.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return false
         }
     }
@@ -166,24 +289,6 @@ public enum ImageExporter {
             return nil
         }
         return provider
-    }
-
-    /// Сохранение временного PNG файла (синхронный фолбэк при необходимости)
-    @MainActor
-    public static func saveTemporaryPNG(_ image: NSImage, filename: String = "Screenshot") -> URL? {
-        guard let data = pngData(from: image) else { return nil }
-        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("JustScreenshotDrag", isDirectory: true)
-        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        scheduleDragTempCleanupIfNeeded()
-
-        let fileURL = tempDir.appendingPathComponent("\(filename)-\(UUID().uuidString.prefix(8)).png")
-        do {
-            try data.write(to: fileURL, options: .atomic)
-            return fileURL
-        } catch {
-            AppLogger.export.error("Failed to write temporary PNG: \(error.localizedDescription, privacy: .public)")
-            return nil
-        }
     }
 
     @MainActor

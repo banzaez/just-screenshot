@@ -192,11 +192,13 @@ public struct VideoTimelineView: View {
                         DragGesture()
                             .onChanged { val in
                                 isDraggingPlayhead = true
+                                model.isScrubbing = true
                                 let newSec = Double(val.location.x / width) * totalDuration
                                 model.seek(to: newSec, exact: false)
                             }
                             .onEnded { val in
                                 isDraggingPlayhead = false
+                                model.isScrubbing = false
                                 let newSec = Double(val.location.x / width) * totalDuration
                                 model.seek(to: newSec, exact: true)
                             }

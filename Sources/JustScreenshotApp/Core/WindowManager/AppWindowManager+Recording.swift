@@ -46,11 +46,11 @@ extension AppWindowManager {
             needsSampler: false,
             onCompleteRect: { [weak self] quartzRect, _ in
                 let appKitRect = ScreenCoordinateSpace.appKitRect(fromQuartz: quartzRect)
-                self?.enterRecordingSetup(appKitRect: self?.evenRecordingRect(appKitRect) ?? appKitRect)
+                self?.enterRecordingSetup(appKitRect: appKitRect)
             },
             onCompleteWindow: { [weak self] scWindow in
                 let appKitRect = ScreenCoordinateSpace.appKitRect(fromQuartz: scWindow.frame)
-                self?.enterRecordingSetup(appKitRect: self?.evenRecordingRect(appKitRect) ?? appKitRect)
+                self?.enterRecordingSetup(appKitRect: appKitRect)
             },
             onCancel: { [weak self] in
                 if self?.recordingPhase == .selectingArea {
@@ -140,6 +140,7 @@ extension AppWindowManager {
     }
 
     public func applyPresetRect(_ rect: CGRect) {
+        guard recordingPhase == .preparing else { return }
         let evenRect = evenRecordingRect(rect)
         recordingRect = evenRect
         recordingFrameWindow?.updateFrame(evenRect, notify: false)
@@ -235,6 +236,13 @@ extension AppWindowManager {
 
     // MARK: - Запуск активной записи (Active Recording)
 
+    private static func encodedPixelSize(for appKitRect: CGRect) -> (width: Int, height: Int) {
+        let scale = ScreenCoordinateSpace.targetScreen(for: appKitRect)?.backingScaleFactor ?? 2.0
+        let width = max(2, Int(round(appKitRect.width * scale)) & ~1)
+        let height = max(2, Int(round(appKitRect.height * scale)) & ~1)
+        return (width, height)
+    }
+
     public func startActiveRecording() {
         guard recordingPhase == .preparing else { return }
 
@@ -243,14 +251,18 @@ extension AppWindowManager {
 
         if countdownSec > 0 {
             recordingPhase = .countdown
+            recordingFrameWindow?.ignoresMouseEvents = true
+            let token = UUID()
+            recordingState.sessionToken = token
             let center = CGPoint(x: rectToRecord.midX, y: rectToRecord.midY)
             let countdown = CountdownOverlayWindow(seconds: countdownSec, centerPoint: center) { [weak self] in
                 Task { @MainActor [weak self] in
-                    guard let self, self.recordingPhase == .countdown else { return }
+                    guard let self, self.recordingPhase == .countdown, self.recordingState.sessionToken == token else { return }
                     self.recordingState.countdownEscMonitor.stop()
                     self.recordingState.countdownWindow?.cancel()
+                    self.recordingState.countdownWindow?.close()
                     self.recordingState.countdownWindow = nil
-                    await self.beginActiveRecording(appKitRect: rectToRecord)
+                    await self.beginActiveRecording(appKitRect: rectToRecord, sessionToken: token)
                 }
             }
             recordingState.countdownWindow = countdown
@@ -260,15 +272,18 @@ extension AppWindowManager {
             NSApp.activate()
             countdown.makeKeyAndOrderFront(nil)
         } else {
+            let token = UUID()
+            recordingState.sessionToken = token
             recordingPhase = .starting
             Task { [weak self] in
-                await self?.beginActiveRecording(appKitRect: rectToRecord)
+                await self?.beginActiveRecording(appKitRect: rectToRecord, sessionToken: token)
             }
         }
     }
 
-    private func beginActiveRecording(appKitRect: CGRect) async {
-        guard recordingPhase == .countdown || recordingPhase == .starting else { return }
+    private func beginActiveRecording(appKitRect: CGRect, sessionToken: UUID) async {
+        guard (recordingPhase == .countdown || recordingPhase == .starting),
+              recordingState.sessionToken == sessionToken else { return }
         recordingPhase = .starting
 
         recordingState.setupEscMonitor.stop()
@@ -312,12 +327,13 @@ extension AppWindowManager {
                 let isUserStopped = (nsError.domain == SCStreamErrorDomain && nsError.code == SCStreamError.userStopped.rawValue)
 
                 if let savedURL = recoveredURL {
+                    let pixelSize = Self.encodedPixelSize(for: recordedRect)
                     CursorTrackRecorder.saveTrack(cursorTrack, forVideoURL: savedURL)
                     KeystrokeTrackRecorder.saveTrack(keystrokeTrack, forVideoURL: savedURL)
                     self.history.addVideo(
                         url: savedURL,
-                        width: Int(recordedRect.width),
-                        height: Int(recordedRect.height),
+                        width: pixelSize.width,
+                        height: pixelSize.height,
                         duration: recordedDuration
                     )
                     self.openVideoEditor(videoURL: savedURL, cursorTrack: cursorTrack, keystrokeTrack: keystrokeTrack)
@@ -357,9 +373,11 @@ extension AppWindowManager {
                 captureMicrophone: wantsMicrophone,
                 frameRate: AppSettings.shared.recordingFrameRate
             )
-            guard recordingPhase == .starting else {
+            guard recordingPhase == .starting, recordingState.sessionToken == sessionToken else {
                 await ScreenRecorderService.shared.cancelRecording()
-                cleanupRecordingSession()
+                if recordingState.sessionToken == sessionToken {
+                    cleanupRecordingSession()
+                }
                 return
             }
 
@@ -438,12 +456,13 @@ extension AppWindowManager {
             }
             do {
                 if let savedURL = try await ScreenRecorderService.shared.stopRecording() {
+                    let pixelSize = Self.encodedPixelSize(for: recordedRect)
                     CursorTrackRecorder.saveTrack(cursorTrack, forVideoURL: savedURL)
                     KeystrokeTrackRecorder.saveTrack(keystrokeTrack, forVideoURL: savedURL)
                     self?.history.addVideo(
                         url: savedURL,
-                        width: Int(recordedRect.width),
-                        height: Int(recordedRect.height),
+                        width: pixelSize.width,
+                        height: pixelSize.height,
                         duration: recordedDuration
                     )
                     self?.openVideoEditor(videoURL: savedURL, cursorTrack: cursorTrack, keystrokeTrack: keystrokeTrack)
@@ -476,16 +495,19 @@ extension AppWindowManager {
         }
 
 
-        _ = CursorTrackRecorder.shared.stop()
-        _ = KeystrokeTrackRecorder.shared.stop()
-        cleanupRecordingSession()
+        recordingPhase = .stopping
+        cleanupRecordingSession(targetPhase: .stopping)
 
-        Task {
+        Task { [weak self] in
+            defer {
+                self?.recordingPhase = .idle
+            }
             await ScreenRecorderService.shared.cancelRecording()
         }
     }
 
     func cleanupRecordingSession(targetPhase: RecordingPhase = .idle) {
+        recordingState.sessionToken = UUID()
         _ = CursorTrackRecorder.shared.stop()
         _ = KeystrokeTrackRecorder.shared.stop()
         ScreenRecorderService.shared.onUnexpectedStop = nil

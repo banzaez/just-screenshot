@@ -12,6 +12,7 @@ struct HistoryCard: View {
     let onEdit: () -> Void
     let onPin: () -> Void
     let onCopy: () -> Void
+    let onToggleFavorite: () -> Void
     let onDelete: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -30,6 +31,7 @@ struct HistoryCard: View {
         onEdit: @escaping () -> Void,
         onPin: @escaping () -> Void,
         onCopy: @escaping () -> Void,
+        onToggleFavorite: @escaping () -> Void = {},
         onDelete: @escaping () -> Void
     ) {
         self.entry = entry
@@ -38,6 +40,7 @@ struct HistoryCard: View {
         self.onEdit = onEdit
         self.onPin = onPin
         self.onCopy = onCopy
+        self.onToggleFavorite = onToggleFavorite
         self.onDelete = onDelete
         _thumbnail = State(initialValue: HistoryStore.shared.cachedThumbnail(for: entry))
     }
@@ -91,12 +94,35 @@ struct HistoryCard: View {
                     .padding(8)
                 }
 
+                // Бейдж избранного в правом верхнем углу превью
+                if entry.isFavorite && !hovering {
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.yellow)
+                                .padding(5)
+                                .background(Circle().fill(Color.black.opacity(0.68)))
+                        }
+                        Spacer()
+                    }
+                    .padding(8)
+                }
+
                 // Панель быстрых действий при наведении
                 if hovering {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Color.black.opacity(0.42))
 
                     HStack(spacing: 4) {
+                        HistoryCardActionButton(
+                            icon: entry.isFavorite ? "star.fill" : "star",
+                            title: entry.isFavorite ? L("history.unfavorite") : L("history.favorite"),
+                            tint: entry.isFavorite ? .yellow : nil,
+                            action: onToggleFavorite
+                        )
+
                         HistoryCardActionButton(
                             icon: entry.kind == .video ? "film" : "pencil.tip.crop.circle",
                             title: L("history.edit"),
@@ -179,20 +205,24 @@ struct HistoryCard: View {
                 }
                 return provider
             }
-            .task(id: entry.id) {
-                if thumbnail == nil {
-                    let loaded = await store.thumbnailAsync(for: entry)
-                    guard !Task.isCancelled else { return }
-                    if let loaded {
-                        thumbnail = loaded
-                        thumbnailLoadFailed = false
-                    } else {
-                        thumbnailLoadFailed = true
-                    }
+            .task(id: "\(entry.id.uuidString)-\(entry.date.timeIntervalSinceReferenceDate)-\(entry.width)x\(entry.height)") {
+                if let cached = store.cachedThumbnail(for: entry) {
+                    thumbnail = cached
+                    thumbnailLoadFailed = false
+                    return
+                }
+                let loaded = await store.thumbnailAsync(for: entry)
+                guard !Task.isCancelled else { return }
+                if let loaded {
+                    thumbnail = loaded
+                    thumbnailLoadFailed = false
+                } else {
+                    thumbnailLoadFailed = true
                 }
             }
             .onDisappear {
                 copiedFeedbackTask?.cancel()
+                copiedFeedback = false
                 thumbnail = nil
             }
 
@@ -221,6 +251,7 @@ struct HistoryCard: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hovering)
         .contextMenu {
             Button(L("history.edit"), action: onEdit)
+            Button(entry.isFavorite ? L("history.unfavorite") : L("history.favorite"), action: onToggleFavorite)
             Button(L("editor.copy")) { triggerCopy() }
             Button(L("hud.save_as")) { store.saveAs(entry) }
             if entry.kind == .image {
@@ -265,6 +296,7 @@ struct HistoryCardActionButton: View {
     let title: String
     var isDestructive: Bool = false
     var isSuccess: Bool = false
+    var tint: Color? = nil
     let action: () -> Void
 
     @State private var isHovered = false
@@ -288,6 +320,7 @@ struct HistoryCardActionButton: View {
     }
 
     private var foregroundColor: Color {
+        if let tint { return tint }
         if isSuccess { return .green }
         if isDestructive { return isHovered ? .white : .red }
         return .white

@@ -10,6 +10,7 @@ public struct EditorBottomBarView: View {
     @Binding public var backdropShadowRadius: CGFloat
     @Binding public var addShadow: Bool
     @Binding public var showWindowFrame: Bool
+    @Binding public var exportFormat: AppSettings.ExportImageFormat
     @Binding public var justCopied: Bool
     
     public let onClose: () -> Void
@@ -31,6 +32,7 @@ public struct EditorBottomBarView: View {
         backdropShadowRadius: Binding<CGFloat>,
         addShadow: Binding<Bool>,
         showWindowFrame: Binding<Bool> = .constant(false),
+        exportFormat: Binding<AppSettings.ExportImageFormat> = .constant(.png),
         justCopied: Binding<Bool> = .constant(false),
         onClose: @escaping () -> Void,
         onDelete: @escaping () -> Void = {},
@@ -45,6 +47,7 @@ public struct EditorBottomBarView: View {
         self._backdropShadowRadius = backdropShadowRadius
         self._addShadow = addShadow
         self._showWindowFrame = showWindowFrame
+        self._exportFormat = exportFormat
         self._justCopied = justCopied
         self.onClose = onClose
         self.onDelete = onDelete
@@ -61,6 +64,20 @@ public struct EditorBottomBarView: View {
                 actionsCapsule(labeled: true)
                 actionsCapsule(labeled: false)
             }
+        }
+        .confirmationDialog(
+            L("delete_confirm.title"),
+            isPresented: $confirmDelete,
+            titleVisibility: .visible
+        ) {
+            Button(L("history.delete_button"), role: .destructive, action: onDelete)
+            Button(L("alert.cancel"), role: .cancel) {}
+        } message: {
+            Text(L("delete_confirm.message"))
+        }
+        .onDisappear {
+            justSavedTask?.cancel()
+            justSavedToHistory = false
         }
     }
     
@@ -201,16 +218,6 @@ public struct EditorBottomBarView: View {
                 tooltip: L("history.delete_button"),
                 action: { confirmDelete = true }
             )
-            .confirmationDialog(
-                L("delete_confirm.title"),
-                isPresented: $confirmDelete,
-                titleVisibility: .visible
-            ) {
-                Button(L("history.delete_button"), role: .destructive, action: onDelete)
-                Button(L("alert.cancel"), role: .cancel) {}
-            } message: {
-                Text(L("delete_confirm.message"))
-            }
             
             // 2. Закрыть окно редактора
             EditorActionIconButton(
@@ -251,20 +258,78 @@ public struct EditorBottomBarView: View {
                     withAnimation(.easeInOut(duration: 0.2)) { justSavedToHistory = false }
                 }
             }
-            .onDisappear {
-                justSavedTask?.cancel()
-            }
             .keyboardShortcut("s", modifiers: [.command])
             
-            // 5. Сохранить как… (скачать в файл на диск)
-            EditorActionIconButton(
-                icon: "arrow.down.to.line",
-                style: .primary,
-                title: labeled ? L("hud.save_as") : nil,
-                tooltip: L("editor.export_help"),
-                action: onSave
+            // 5. Сохранить как… с быстрым выбором формата (PNG / JPEG / WebP)
+            HStack(spacing: 0) {
+                Button(action: onSave) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.down.to.line")
+                            .font(.system(size: 13, weight: .semibold))
+                        if labeled {
+                            Text(L("hud.save_as"))
+                                .font(.system(size: 12, weight: .medium))
+                                .fixedSize()
+                        }
+                    }
+                    .padding(.leading, 10)
+                    .padding(.trailing, 8)
+                    .frame(minWidth: 34, minHeight: 30)
+                    .foregroundStyle(.white)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut("e", modifiers: [.command])
+                .help(L("editor.export_help"))
+                .accessibilityLabel(L("editor.export_help"))
+
+                Rectangle()
+                    .fill(Color.white.opacity(0.22))
+                    .frame(width: 1, height: 18)
+
+                Menu {
+                    ForEach(AppSettings.ExportImageFormat.allCases) { fmt in
+                        Button {
+                            exportFormat = fmt
+                        } label: {
+                            if exportFormat == fmt {
+                                Label(fmt.displayName, systemImage: "checkmark")
+                            } else {
+                                Text(fmt.displayName)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(exportFormat.displayName)
+                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                            .lineLimit(1)
+                            .fixedSize()
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                    .padding(.horizontal, 7)
+                    .frame(minHeight: 30)
+                    .foregroundStyle(.white)
+                    .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(L("video_editor.export_format"))
+                .accessibilityLabel(L("video_editor.export_format"))
+            }
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(StudioStyle.action)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
+                    )
             )
-            .keyboardShortcut("e", modifiers: [.command])
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .fixedSize()
         }
         .padding(5)
     }

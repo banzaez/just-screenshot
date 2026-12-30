@@ -185,18 +185,74 @@ struct CaptureAndGeometryTests {
         #expect(settings.showQuickAccessHUD == true)
         #expect(settings.hudLifetimeSeconds == 9)
         #expect(settings.defaultExportFormat == .png)
+        #expect(settings.autoSaveCaptures == false)
         #expect(settings.hasCompletedOnboarding == false)
 
         settings.showQuickAccessHUD = false
         settings.hudLifetimeSeconds = 0
         settings.defaultExportFormat = .webp
+        settings.autoSaveCaptures = true
         settings.hasCompletedOnboarding = true
 
         let reloaded = AppSettings(defaults: defaults)
         #expect(reloaded.showQuickAccessHUD == false)
         #expect(reloaded.hudLifetimeSeconds == 0)
         #expect(reloaded.defaultExportFormat == .webp)
+        #expect(reloaded.autoSaveCaptures == true)
         #expect(reloaded.hasCompletedOnboarding == true)
+    }
+
+    @Test @MainActor func testImageExporterFormatsAndReadableFilenames() throws {
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let ctx = try #require(CGContext(
+            data: nil,
+            width: 32,
+            height: 24,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        ctx.setFillColor(CGColor(red: 0.2, green: 0.5, blue: 0.9, alpha: 0.8))
+        ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 24))
+        let cgImage = try #require(ctx.makeImage())
+        let nsImage = NSImage(cgImage: cgImage, size: NSSize(width: 32, height: 24))
+
+        let pngData = try #require(ImageExporter.encode(cgImage, format: .png))
+        #expect(pngData.count > 8)
+        #expect(Array(pngData.prefix(4)) == [0x89, 0x50, 0x4E, 0x47])
+
+        let jpegData = try #require(ImageExporter.encode(cgImage, format: .jpeg, quality: 0.85))
+        #expect(jpegData.count > 4)
+        #expect(Array(jpegData.prefix(3)) == [0xFF, 0xD8, 0xFF])
+
+        let webpData = try #require(ImageExporter.encode(cgImage, format: .webp, quality: 0.85))
+        #expect(webpData.count > 12)
+        #expect(String(data: webpData.prefix(4), encoding: .ascii) == "RIFF")
+        #expect(String(data: webpData.subdata(in: 8..<12), encoding: .ascii) == "WEBP")
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("JustScreenshotExportTest-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        for (ext, expectedPrefix) in [("png", [UInt8(0x89), 0x50, 0x4E, 0x47]),
+                                      ("jpg", [UInt8(0xFF), 0xD8, 0xFF]),
+                                      ("webp", Array("RIFF".utf8))] {
+            let fileURL = tempDir.appendingPathComponent("sample.\(ext)")
+            #expect(ImageExporter.saveImage(nsImage, to: fileURL))
+            let written = try Data(contentsOf: fileURL)
+            #expect(Array(written.prefix(expectedPrefix.count)) == expectedPrefix)
+        }
+
+        let components = DateComponents(calendar: Calendar(identifier: .gregorian),
+                                        timeZone: TimeZone.current,
+                                        year: 2026, month: 12, day: 30,
+                                        hour: 20, minute: 5, second: 9)
+        let date = try #require(components.date)
+        #expect(ImageExporter.formattedFilename(prefix: "Screenshot", format: .png, date: date) == "Screenshot 2026-12-30 20.05.09.png")
+        #expect(ImageExporter.formattedFilename(prefix: "Annotated", format: .jpeg, date: date) == "Annotated 2026-12-30 20.05.09.jpg")
+        #expect(ImageExporter.formattedFilename(prefix: "Shot", format: .webp, date: date) == "Shot 2026-12-30 20.05.09.webp")
     }
 }
 

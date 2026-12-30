@@ -286,6 +286,7 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
                 AppLogger.recording.error("Failed to stop capture: \(error.localizedDescription, privacy: .public)")
             }
             guard writer.status == .writing else {
+                try? FileManager.default.removeItem(at: url)
                 throw writer.error ?? ScreenRecorderError.finalizeFailed("Recording writer stopped")
             }
             guard frameCount > 0 else {
@@ -295,6 +296,7 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
             for input in writer.inputs { input.markAsFinished() }
             await writer.finishWriting()
             guard writer.status == .completed else {
+                try? FileManager.default.removeItem(at: url)
                 throw writer.error ?? ScreenRecorderError.finalizeFailed("Recording finalize failed")
             }
             return url
@@ -346,9 +348,12 @@ public final class ScreenRecorderService: NSObject, @unchecked Sendable, SCStrea
     private func handleWriterFailure(_ writer: AVAssetWriter) {
         guard writer.status == .failed else { return }
         let error = writer.error ?? ScreenRecorderError.finalizeFailed("Recording writer failed")
-        guard let (stream, _) = takeSession() else { return }
+        guard let (stream, session) = takeSession() else { return }
         nonisolated(unsafe) let failedStream = stream
-        Task { try? await failedStream.stopCapture() }
+        Task {
+            try? await failedStream.stopCapture()
+            session.cancel()
+        }
         _onUnexpectedStop?(error, nil)
     }
 

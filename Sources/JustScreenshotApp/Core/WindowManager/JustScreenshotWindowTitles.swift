@@ -7,7 +7,6 @@ enum JustScreenshotWindowTitles {
     static let countdownOverlay = "JustScreenshotCountdownOverlay"
     static let recordingFrame = "JustScreenshotRecordingFrame"
     static let recordingBar = "JustScreenshotRecordingBar"
-    static let recordingEffects = "JustScreenshotRecordingEffects"
     static let recordingDim = "JustScreenshotRecordingDim"
     static let quickAccessHUD = "JustScreenshotQuickAccessHUD"
     static let hudToast = "JustScreenshotHUDToast"
@@ -31,9 +30,6 @@ enum JustScreenshotWindowTitles {
     nonisolated static func shouldExcludeFromCapture(_ window: SCWindow, currentPID: pid_t? = nil) -> Bool {
         let pid = currentPID ?? ProcessInfo.processInfo.processIdentifier
         guard window.owningApplication?.processID == pid else { return false }
-        if window.title == recordingEffects {
-            return false
-        }
         return isOverlayTitle(window.title) || window.windowLayer >= 1000
     }
 }

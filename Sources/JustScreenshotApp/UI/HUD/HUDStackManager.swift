@@ -18,13 +18,15 @@ final class HUDStackManager {
         let id = UUID()
         let itemID: UUID
         let window: NSWindow
+        let displayID: CGDirectDisplayID
         var timeout: Task<Void, Never>?
         var isHovering = false
         var isOCRActive = false
 
-        init(itemID: UUID, window: NSWindow) {
+        init(itemID: UUID, window: NSWindow, displayID: CGDirectDisplayID) {
             self.itemID = itemID
             self.window = window
+            self.displayID = displayID
         }
     }
 
@@ -52,7 +54,7 @@ final class HUDStackManager {
             title: JustScreenshotWindowTitles.quickAccessHUD
         )
 
-        let entry = Entry(itemID: item.id, window: window)
+        let entry = Entry(itemID: item.id, window: window, displayID: screen.displayID)
         let id = entry.id
 
         let view = QuickAccessOverlayView(
@@ -245,10 +247,11 @@ final class HUDStackManager {
     }
 
     private func layout(on preferredScreen: NSScreen? = nil) {
-        guard !entries.isEmpty,
-              let screen = preferredScreen ?? ScreenCoordinateSpace.targetScreen(for: NSEvent.mouseLocation) else {
-            return
-        }
+        guard !entries.isEmpty else { return }
+        let fallbackScreen = preferredScreen
+            ?? entries.first.flatMap { first in NSScreen.screens.first(where: { $0.displayID == first.displayID }) }
+            ?? ScreenCoordinateSpace.targetScreen(for: NSEvent.mouseLocation)
+        guard let screen = fallbackScreen else { return }
         let vf = screen.visibleFrame
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.22

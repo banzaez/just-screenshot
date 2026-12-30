@@ -411,6 +411,8 @@ public struct VideoEditorToolbarView: View {
                         }
                     }
                 }
+                Divider()
+                Text(L("video_editor.speed_no_audio_hint"))
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "gauge.with.needle")
@@ -419,6 +421,11 @@ public struct VideoEditorToolbarView: View {
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .lineLimit(1)
                         .fixedSize()
+                    if model.playbackRate > 2.01 {
+                        Image(systemName: "speaker.slash.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.85))
+                    }
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(.secondary)
@@ -434,7 +441,7 @@ public struct VideoEditorToolbarView: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help(L("video_editor.speed_10"))
+            .help(model.playbackRate > 2.01 ? L("video_editor.speed_no_audio_hint") : L("video_editor.speed_10"))
         }
         .fixedSize()
     }

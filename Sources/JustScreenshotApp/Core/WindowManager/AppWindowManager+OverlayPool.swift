@@ -136,10 +136,17 @@ extension AppWindowManager {
             window.prepareForReuse()
         }
 
-        if restoreRecordingSetup, recordingPhase == .preparing {
+        if restoreRecordingSetup, (recordingPhase == .preparing || recordingPhase == .selectingArea), recordingFrameWindow != nil {
+            recordingPhase = .preparing
             recordingDimWindows.forEach { $0.orderFrontRegardless() }
             recordingFrameWindow?.makeKeyAndOrderFront(nil)
             recordingBarWindow?.orderFrontRegardless()
+        } else if recordingPhase == .selectingArea {
+            if recordingFrameWindow != nil || !recordingDimWindows.isEmpty {
+                cancelRecordingSetup()
+            } else {
+                recordingPhase = .idle
+            }
         }
     }
 
@@ -152,8 +159,7 @@ extension AppWindowManager {
         samplerInFlight.insert(displayID)
         Task { [weak self, weak overlay] in
             defer {
-                Task { @MainActor [weak self] in
-                    guard let self, self.overlayToken == token else { return }
+                if let self, self.overlayToken == token {
                     self.samplerInFlight.remove(displayID)
                 }
             }
@@ -166,8 +172,7 @@ extension AppWindowManager {
                 guard self.overlayToken == token else { return }
                 overlay?.updateSampler(sampler)
             } catch {
-                await MainActor.run { [weak self] in
-                    guard let self, self.overlayToken == token else { return }
+                if let self, self.overlayToken == token {
                     self.overlayState.failedSamplerDisplays.insert(displayID)
                 }
                 AppLogger.capture.warning("Background pixel sampler failed for display \(displayID): \(error.localizedDescription, privacy: .public)")

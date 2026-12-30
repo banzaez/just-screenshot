@@ -95,6 +95,7 @@ private struct CountdownView: View {
                 .scaleEffect(scale)
         }
         .frame(width: 80, height: 80)
+        .environment(\.colorScheme, .dark)
         .task {
             animateTick()
             if initialSeconds > 1 {

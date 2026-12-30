@@ -63,7 +63,14 @@ enum StatusBarIcon {
         return image
     }()
 
+    private static let recordingActiveImage: NSImage = makeRecordingImage(paused: false)
+    private static let recordingPausedImage: NSImage = makeRecordingImage(paused: true)
+
     private static func recordingImage(paused: Bool) -> NSImage {
+        paused ? recordingPausedImage : recordingActiveImage
+    }
+
+    private static func makeRecordingImage(paused: Bool) -> NSImage {
         let image = NSImage(size: iconSize, flipped: false) { _ in
             drawViewfinderBrackets(color: .labelColor, lineWidth: 1.6)
 

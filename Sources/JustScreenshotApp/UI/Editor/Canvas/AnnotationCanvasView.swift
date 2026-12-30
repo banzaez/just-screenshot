@@ -45,21 +45,45 @@ public struct AnnotationCanvasView: View {
                 scaled.scaleBy(x: zoomScale, y: zoomScale)
 
                 let itemsToDraw = activeDisplayItems()
-                let spotlightItems = itemsToDraw.filter { $0.tool == .spotlight }
+                let isCropPreview = model.selectedTool == .crop && model.isCropped
+                var itemsContext = scaled
+                if isCropPreview {
+                    itemsContext.translateBy(x: model.appliedCropPointOffset.x, y: model.appliedCropPointOffset.y)
+                }
+                let itemBaseImage = isCropPreview ? model.currentBaseImage : baseImage
+                let activeDrawingPreview: AnnotationItem? = {
+                    if mode == .drawing, model.selectedTool != .select, model.selectedTool != .crop, let start = dragStart, let current = dragCurrent {
+                        return makePreviewItem(start: start, end: current)
+                    }
+                    return nil
+                }()
+                var spotlightItems = itemsToDraw.filter { $0.tool == .spotlight }
+                if let preview = activeDrawingPreview, preview.tool == .spotlight {
+                    spotlightItems.append(preview)
+                }
                 var didDrawSpotlightScrim = false
+                let resolvedBlur = blurredImage.map { scaled.resolve(Image(nsImage: $0)) }
+                let blurSize = blurredImage?.size ?? .zero
 
                 for item in itemsToDraw {
                     if item.tool == .spotlight, !didDrawSpotlightScrim {
                         AnnotationCanvasDrawer.drawCompositeSpotlightDim(
                             spotlights: spotlightItems,
-                            canvasSize: baseImage.size,
-                            in: scaled
+                            canvasSize: itemBaseImage.size,
+                            in: itemsContext
                         )
                         didDrawSpotlightScrim = true
                     }
-                    var itemContext = scaled
+                    var itemContext = itemsContext
                     AnnotationCanvasDrawer.applyRotation(of: item, to: &itemContext)
-                    AnnotationCanvasDrawer.drawItem(item, in: &itemContext, baseImage: baseImage, blurredImage: blurredImage)
+                    AnnotationCanvasDrawer.drawItem(
+                        item,
+                        in: &itemContext,
+                        baseImage: itemBaseImage,
+                        blurredImage: blurredImage,
+                        resolvedBlur: resolvedBlur,
+                        blurSize: blurSize
+                    )
                 }
 
                 let selectedID = previewItem?.id ?? model.selectedItemID
@@ -67,17 +91,23 @@ public struct AnnotationCanvasView: View {
                     AnnotationCanvasDrawer.drawSelection(sel, in: scaled, zoomScale: zoomScale, interactions: interactions)
                 }
 
-                if mode == .drawing, model.selectedTool != .select, model.selectedTool != .crop, let start = dragStart, let current = dragCurrent {
-                    let preview = makePreviewItem(start: start, end: current)
+                if let preview = activeDrawingPreview {
                     var c = scaled
-                    if preview.tool == .spotlight {
+                    if preview.tool == .spotlight, !didDrawSpotlightScrim {
                         AnnotationCanvasDrawer.drawCompositeSpotlightDim(
-                            spotlights: [preview],
+                            spotlights: spotlightItems,
                             canvasSize: baseImage.size,
                             in: c
                         )
                     }
-                    AnnotationCanvasDrawer.drawItem(preview, in: &c, baseImage: baseImage, blurredImage: blurredImage)
+                    AnnotationCanvasDrawer.drawItem(
+                        preview,
+                        in: &c,
+                        baseImage: baseImage,
+                        blurredImage: blurredImage,
+                        resolvedBlur: resolvedBlur,
+                        blurSize: blurSize
+                    )
                 }
             }
             .contentShape(Rectangle())

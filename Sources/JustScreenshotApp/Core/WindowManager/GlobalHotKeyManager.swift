@@ -244,24 +244,6 @@ public final class GlobalHotKeyManager {
         syncTapCombos()
     }
 
-    public func unregister(ids: Set<UInt32>) {
-        for id in ids {
-            if let existingRef = hotKeyRefs.removeValue(forKey: id) {
-                UnregisterEventHotKey(existingRef)
-            }
-            registeredConfigs.removeValue(forKey: id)
-            handlers.removeValue(forKey: id)
-        }
-        syncTapCombos()
-    }
-
-    public func unregisterAll() {
-        unregisterCarbonHotKeys()
-        registeredConfigs.removeAll()
-        handlers.removeAll()
-        syncTapCombos()
-    }
-
     private func syncTapCombos() {
         var map: [HotKeyCombo: UInt32] = [:]
         for (id, combo) in registeredConfigs {

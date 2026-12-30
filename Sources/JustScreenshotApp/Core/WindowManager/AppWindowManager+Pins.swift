@@ -17,8 +17,15 @@ extension AppWindowManager {
         let visible = ScreenCoordinateSpace.targetScreen(for: NSEvent.mouseLocation)?.visibleFrame
             ?? NSScreen.main?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let scale = min(1, (visible.width * 0.6) / image.size.width, (visible.height * 0.6) / image.size.height)
-        let size = NSSize(width: max(120, image.size.width * scale), height: max(80, image.size.height * scale))
+        let minW: CGFloat = 168
+        let minH: CGFloat = 90
+        let maxW = visible.width * 0.6
+        let maxH = visible.height * 0.6
+        let fitScale = min(1, maxW / image.size.width, maxH / image.size.height)
+        let baseW = image.size.width * fitScale
+        let baseH = image.size.height * fitScale
+        let minScale = max(1, minW / max(1, baseW), minH / max(1, baseH))
+        let size = NSSize(width: min(maxW, baseW * minScale), height: min(maxH, baseH * minScale))
         let offset = CGFloat(pins.count % 8) * 28
         let origin = NSPoint(x: visible.midX - size.width / 2 + offset, y: visible.midY - size.height / 2 - offset)
 
@@ -33,7 +40,7 @@ extension AppWindowManager {
         window.isMovableByWindowBackground = true
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.aspectRatio = size
-        window.minSize = NSSize(width: 168, height: 90)
+        window.minSize = NSSize(width: min(minW, size.width), height: min(minH, size.height))
 
         window.contentView = NSHostingView(rootView: PinnedImageView(
             image: image,

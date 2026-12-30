@@ -4,8 +4,10 @@ import AppKit
 /// Главное окно редактора аннотаций: адаптивное вписывание, undo/redo, фон и ленивое размытие
 public struct AnnotationEditorWindowView: View {
     @Bindable public var model: AnnotationEditorModel
+    @Bindable private var settings = AppSettings.shared
     public let onSave: (NSImage) -> Void
     public let onSaveToHistory: ((NSImage) -> Void)?
+    public let onImageSizeChange: ((CGSize) -> Void)?
     public let onDelete: () -> Void
     public let onClose: () -> Void
 
@@ -17,6 +19,8 @@ public struct AnnotationEditorWindowView: View {
     @State private var justCopiedTask: Task<Void, Never>?
     @State private var isAutoRedacting: Bool = false
     @State private var isRecognizingOCR: Bool = false
+    @State private var autoRedactTask: Task<Void, Never>?
+    @State private var ocrTask: Task<Void, Never>?
     @State private var lastMagnification: CGFloat = 1.0
     @State private var editorToast: (text: String, icon: String)?
     @State private var editorToastTask: Task<Void, Never>?
@@ -25,18 +29,22 @@ public struct AnnotationEditorWindowView: View {
         model: AnnotationEditorModel,
         onSave: @escaping (NSImage) -> Void,
         onSaveToHistory: ((NSImage) -> Void)? = nil,
+        onImageSizeChange: ((CGSize) -> Void)? = nil,
         onDelete: @escaping () -> Void = {},
         onClose: @escaping () -> Void
     ) {
         self.model = model
         self.onSave = onSave
         self.onSaveToHistory = onSaveToHistory
+        self.onImageSizeChange = onImageSizeChange
         self.onDelete = onDelete
         self.onClose = onClose
     }
 
     private var zoom: CGFloat { fitMode ? fitScale : manualZoom }
-    private var imgSize: CGSize { model.currentBaseImage.size }
+    private var isCropMode: Bool { model.selectedTool == .crop }
+    private var displayImage: NSImage { isCropMode ? model.capturedItem.image : model.currentBaseImage }
+    private var imgSize: CGSize { displayImage.size }
     private var extraPad: CGFloat { model.showBackdrop ? model.backdropPadding : 0 }
 
     private var needsBlurredImage: Bool {
@@ -81,10 +89,11 @@ public struct AnnotationEditorWindowView: View {
         let targetImage = model.currentBaseImage
         let targetRevision = model.imageRevision
         isAutoRedacting = true
-        Task { @MainActor in
+        autoRedactTask?.cancel()
+        autoRedactTask = Task { @MainActor in
             defer { isAutoRedacting = false }
             let regions = await TextRecognizer.findSensitiveRegions(in: targetImage)
-            guard model.imageRevision == targetRevision else { return }
+            guard !Task.isCancelled, model.imageRevision == targetRevision else { return }
             guard !regions.isEmpty else {
                 showEditorToast(L("editor.auto_redact_none"), icon: "eye.slash")
                 return
@@ -107,9 +116,11 @@ public struct AnnotationEditorWindowView: View {
         guard !isRecognizingOCR else { return }
         let targetImage = model.currentBaseImage
         isRecognizingOCR = true
-        Task { @MainActor in
+        ocrTask?.cancel()
+        ocrTask = Task { @MainActor in
             defer { isRecognizingOCR = false }
             let text = await TextRecognizer.recognize(in: targetImage)
+            guard !Task.isCancelled else { return }
             if text.isEmpty {
                 showEditorToast(L("hud.ocr_not_found"), icon: "text.viewfinder")
             } else {
@@ -149,9 +160,6 @@ public struct AnnotationEditorWindowView: View {
 
     public var body: some View {
         ZStack {
-            VisualEffectView(material: .sidebar, blendingMode: .behindWindow, state: .active)
-                .ignoresSafeArea()
-
             VStack(spacing: 0) {
                 topToolbar
                     .background(StudioStyle.panel)
@@ -162,7 +170,9 @@ public struct AnnotationEditorWindowView: View {
                     item: model.selectedItem,
                     activeTool: model.selectedTool,
                     isCropping: model.selectedTool == .crop,
+                    canResetCrop: model.isCropped,
                     onApplyCrop: { model.applyCrop() },
+                    onCancelCrop: { model.cancelCrop() },
                     onResetCrop: {
                         model.resetCrop()
                         model.selectedTool = .select
@@ -206,19 +216,19 @@ public struct AnnotationEditorWindowView: View {
                                         .frame(width: displayW, height: titlebarH)
                                 }
                                 ZStack {
-                                    Image(nsImage: model.currentBaseImage)
+                                    Image(nsImage: displayImage)
                                         .resizable()
                                         .frame(width: displayW, height: displayH)
                                     AnnotationCanvasView(
                                         model: model,
-                                        baseImage: model.currentBaseImage,
+                                        baseImage: displayImage,
                                         zoomScale: z,
                                         blurredImage: blurredImage
                                     )
                                     .frame(width: displayW, height: displayH)
                                 }
                             }
-                            .clipShape(RoundedRectangle(cornerRadius: (model.showBackdrop || model.showWindowFrame) ? model.backdropCornerRadius * z : 0))
+                            .clipShape(RoundedRectangle(cornerRadius: (!isCropMode && (model.showBackdrop || model.showWindowFrame)) ? model.backdropCornerRadius * z : 0))
                             .shadow(
                                 color: .black.opacity(model.showBackdrop && model.addShadow ? 0.4 : 0),
                                 radius: model.backdropShadowRadius * z,
@@ -256,9 +266,11 @@ public struct AnnotationEditorWindowView: View {
                     .onChange(of: model.showBackdrop) { _, _ in fitScale = computeFit(for: geo.size) }
                     .onChange(of: model.backdropPadding) { _, _ in fitScale = computeFit(for: geo.size) }
                     .onChange(of: model.showWindowFrame) { _, _ in fitScale = computeFit(for: geo.size) }
+                    .onChange(of: model.selectedTool) { _, _ in fitScale = computeFit(for: geo.size) }
                     .onChange(of: model.imageRevision) { _, _ in
                         fitScale = computeFit(for: geo.size)
                         blurredImage = nil
+                        onImageSizeChange?(model.currentBaseImage.size)
                     }
                 }
 
@@ -272,18 +284,13 @@ public struct AnnotationEditorWindowView: View {
                     backdropShadowRadius: $model.backdropShadowRadius,
                     addShadow: $model.addShadow,
                     showWindowFrame: $model.showWindowFrame,
+                    exportFormat: $settings.defaultExportFormat,
                     justCopied: $justCopied,
                     onClose: onClose,
                     onDelete: onDelete,
                     onCopy: copyAction,
                     onSaveToHistory: {
-                        let img = model.renderFinalImage()
-                        if let custom = onSaveToHistory {
-                            custom(img)
-                        } else {
-                            HistoryStore.shared.add(img)
-                        }
-                        model.markSaved()
+                        persistToHistory(model.renderFinalImage())
                     },
                     onSave: {
                         onSave(model.renderFinalImage())
@@ -323,6 +330,8 @@ public struct AnnotationEditorWindowView: View {
         .onDisappear {
             justCopiedTask?.cancel()
             editorToastTask?.cancel()
+            autoRedactTask?.cancel()
+            ocrTask?.cancel()
             model.flushPendingEdits()
         }
         .task(id: blurTaskKey) {
@@ -341,7 +350,7 @@ public struct AnnotationEditorWindowView: View {
                     return true
                 }
                 if model.selectedTool == .crop {
-                    model.selectTool(.select)
+                    model.cancelCrop()
                     return true
                 }
                 return false
@@ -359,16 +368,41 @@ public struct AnnotationEditorWindowView: View {
         )
     }
 
+    private func persistToHistory(_ image: NSImage, preencodedPNG: Data? = nil) {
+        if let preencodedPNG {
+            HistoryStore.shared.updateImage(
+                image,
+                for: model.capturedItem.id,
+                preencodedPNG: preencodedPNG,
+                sourceImage: model.capturedItem.image,
+                editorState: model.exportEditorState()
+            )
+            model.markSaved()
+            return
+        }
+        if let custom = onSaveToHistory {
+            custom(image)
+        } else {
+            HistoryStore.shared.updateImage(
+                image,
+                for: model.capturedItem.id,
+                sourceImage: model.capturedItem.image,
+                editorState: model.exportEditorState()
+            )
+        }
+        model.markSaved()
+    }
+
     private func copyAction() {
         let finalImage = model.renderFinalImage()
-        ImageExporter.copyToClipboard(finalImage)
+        let pngData = ImageExporter.pngData(from: finalImage)
+        if let pngData {
+            ImageExporter.copyToClipboard(pngData: pngData)
+        } else {
+            ImageExporter.copyToClipboard(finalImage)
+        }
         if model.hasUnsavedChanges {
-            if let custom = onSaveToHistory {
-                custom(finalImage)
-            } else {
-                HistoryStore.shared.updateImage(finalImage, for: model.capturedItem.id)
-            }
-            model.markSaved()
+            persistToHistory(finalImage, preencodedPNG: pngData)
         }
         justCopiedTask?.cancel()
         withAnimation(.easeInOut(duration: 0.18)) { justCopied = true }

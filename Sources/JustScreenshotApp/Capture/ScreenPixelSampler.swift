@@ -16,12 +16,8 @@ public final class ScreenPixelSampler: @unchecked Sendable {
 
     public init(image: CGImage?) {
         guard let img = image,
-              img.bitsPerComponent == 8,
-              img.bitsPerPixel >= 24,
               img.width > 0,
-              img.height > 0,
-              let provider = img.dataProvider,
-              let data = provider.data else {
+              img.height > 0 else {
             self.retainedPixelData = nil
             self.pixelDataPtr = nil
             self.pixelDataLength = 0
@@ -29,63 +25,66 @@ public final class ScreenPixelSampler: @unchecked Sendable {
             self.pixelBytesPerPixel = 4
             self.pixelWidth = 0
             self.pixelHeight = 0
-            self.rIndex = 2
+            self.rIndex = 0
             self.gIndex = 1
-            self.bIndex = 0
+            self.bIndex = 2
             return
         }
 
-        let bytesPerPixel = max(3, img.bitsPerPixel / 8)
-        let bytesPerRow = img.bytesPerRow
-        let dataLength = CFDataGetLength(data)
-
-        let byteOrder = CGImageByteOrderInfo(rawValue: img.bitmapInfo.rawValue & CGImageByteOrderInfo.orderMask.rawValue) ?? .orderDefault
-        let alphaInfo = CGImageAlphaInfo(rawValue: img.bitmapInfo.rawValue & CGBitmapInfo.alphaInfoMask.rawValue) ?? .noneSkipFirst
-        let isLittleEndian = (byteOrder == .order32Little)
-
-        let rIdx: Int
-        let gIdx: Int
-        let bIdx: Int
-
-        if bytesPerPixel == 3 {
-            if isLittleEndian {
-                bIdx = 0; gIdx = 1; rIdx = 2
-            } else {
-                rIdx = 0; gIdx = 1; bIdx = 2
+        // Конвертируем в sRGB RGBA8, чтобы HEX и лупа были точными и на Display P3 экранах
+        let width = img.width
+        let height = img.height
+        let bytesPerPixel = 4
+        let bytesPerRow = width * bytesPerPixel
+        let dataLength = height * bytesPerRow
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        let sourceImage: CGImage
+        if img.colorSpace?.name == CGColorSpace.sRGB,
+           img.bitsPerComponent == 8,
+           img.bitsPerPixel == 32,
+           img.bitmapInfo.rawValue == bitmapInfo,
+           let provider = img.dataProvider,
+           let data = provider.data,
+           let ptr = CFDataGetBytePtr(data),
+           img.bytesPerRow >= bytesPerRow,
+           CFDataGetLength(data) >= (height - 1) * img.bytesPerRow + bytesPerRow {
+            self.retainedPixelData = data
+            self.pixelDataPtr = ptr
+            self.pixelDataLength = CFDataGetLength(data)
+            self.pixelBytesPerRow = img.bytesPerRow
+            self.pixelBytesPerPixel = bytesPerPixel
+            self.pixelWidth = width
+            self.pixelHeight = height
+            self.rIndex = 0
+            self.gIndex = 1
+            self.bIndex = 2
+            return
+        } else if let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: srgb,
+            bitmapInfo: bitmapInfo
+        ) {
+            ctx.draw(img, in: CGRect(x: 0, y: 0, width: width, height: height))
+            guard let converted = ctx.makeImage() else {
+                self.retainedPixelData = nil
+                self.pixelDataPtr = nil
+                self.pixelDataLength = 0
+                self.pixelBytesPerRow = 0
+                self.pixelBytesPerPixel = 4
+                self.pixelWidth = 0
+                self.pixelHeight = 0
+                self.rIndex = 0
+                self.gIndex = 1
+                self.bIndex = 2
+                return
             }
+            sourceImage = converted
         } else {
-            switch alphaInfo {
-            case .premultipliedFirst, .first, .noneSkipFirst:
-                // 32Little + First = BGRA в памяти; 32Big/Default + First = ARGB в памяти
-                if isLittleEndian {
-                    bIdx = 0; gIdx = 1; rIdx = 2
-                } else {
-                    rIdx = 1; gIdx = 2; bIdx = 3
-                }
-            case .premultipliedLast, .last, .noneSkipLast:
-                // 32Little + Last = ABGR в памяти; 32Big/Default + Last = RGBA в памяти
-                if isLittleEndian {
-                    bIdx = 1; gIdx = 2; rIdx = 3
-                } else {
-                    rIdx = 0; gIdx = 1; bIdx = 2
-                }
-            default:
-                if isLittleEndian {
-                    bIdx = 0; gIdx = 1; rIdx = 2
-                } else {
-                    rIdx = 0; gIdx = 1; bIdx = 2
-                }
-            }
-        }
-
-        let maxChannelIdx = max(rIdx, max(gIdx, bIdx))
-        let requiredRowBytes = img.width * bytesPerPixel
-        let minRequiredLength = (img.height - 1) * bytesPerRow + requiredRowBytes
-
-        guard bytesPerRow >= requiredRowBytes,
-              maxChannelIdx < bytesPerPixel,
-              dataLength >= minRequiredLength,
-              let ptr = CFDataGetBytePtr(data) else {
             self.retainedPixelData = nil
             self.pixelDataPtr = nil
             self.pixelDataLength = 0
@@ -93,22 +92,39 @@ public final class ScreenPixelSampler: @unchecked Sendable {
             self.pixelBytesPerPixel = 4
             self.pixelWidth = 0
             self.pixelHeight = 0
-            self.rIndex = 2
+            self.rIndex = 0
             self.gIndex = 1
-            self.bIndex = 0
+            self.bIndex = 2
+            return
+        }
+
+        guard let provider = sourceImage.dataProvider,
+              let data = provider.data,
+              let ptr = CFDataGetBytePtr(data),
+              CFDataGetLength(data) >= dataLength else {
+            self.retainedPixelData = nil
+            self.pixelDataPtr = nil
+            self.pixelDataLength = 0
+            self.pixelBytesPerRow = 0
+            self.pixelBytesPerPixel = 4
+            self.pixelWidth = 0
+            self.pixelHeight = 0
+            self.rIndex = 0
+            self.gIndex = 1
+            self.bIndex = 2
             return
         }
 
         self.retainedPixelData = data
         self.pixelDataPtr = ptr
-        self.pixelDataLength = dataLength
-        self.pixelBytesPerRow = bytesPerRow
+        self.pixelDataLength = CFDataGetLength(data)
+        self.pixelBytesPerRow = sourceImage.bytesPerRow
         self.pixelBytesPerPixel = bytesPerPixel
-        self.pixelWidth = img.width
-        self.pixelHeight = img.height
-        self.rIndex = rIdx
-        self.gIndex = gIdx
-        self.bIndex = bIdx
+        self.pixelWidth = width
+        self.pixelHeight = height
+        self.rIndex = 0
+        self.gIndex = 1
+        self.bIndex = 2
     }
 
     public struct PixelSample: Sendable {
@@ -186,36 +202,38 @@ public final class ScreenPixelSampler: @unchecked Sendable {
 
         let side = gridRadius * 2 + 1
         let bytesPerRow = side * 4
-        var rgba = [UInt8](repeating: 255, count: side * bytesPerRow)
-
-        for dy in -gridRadius...gridRadius {
-            let py = center.y + dy
-            let rowOffset = (dy + gridRadius) * bytesPerRow
-            for dx in -gridRadius...gridRadius {
-                let px = center.x + dx
-                let dstIdx = rowOffset + (dx + gridRadius) * 4
-                if let rgb = rgbComponents(atX: px, y: py) {
-                    rgba[dstIdx] = rgb.r
-                    rgba[dstIdx + 1] = rgb.g
-                    rgba[dstIdx + 2] = rgb.b
-                } else {
-                    rgba[dstIdx] = 24
-                    rgba[dstIdx + 1] = 24
-                    rgba[dstIdx + 2] = 24
+        var pixelData = Data(count: side * bytesPerRow)
+        pixelData.withUnsafeMutableBytes { rawBuffer in
+            guard let dst = rawBuffer.bindMemory(to: UInt8.self).baseAddress else { return }
+            for dy in -gridRadius...gridRadius {
+                let py = center.y + dy
+                let rowOffset = (dy + gridRadius) * bytesPerRow
+                for dx in -gridRadius...gridRadius {
+                    let px = center.x + dx
+                    let dstIdx = rowOffset + (dx + gridRadius) * 4
+                    if let rgb = rgbComponents(atX: px, y: py) {
+                        dst[dstIdx] = rgb.r
+                        dst[dstIdx + 1] = rgb.g
+                        dst[dstIdx + 2] = rgb.b
+                    } else {
+                        dst[dstIdx] = 24
+                        dst[dstIdx + 1] = 24
+                        dst[dstIdx + 2] = 24
+                    }
+                    dst[dstIdx + 3] = 255
                 }
             }
         }
 
-        let cfData = Data(rgba) as CFData
-        guard let provider = CGDataProvider(data: cfData) else { return nil }
+        guard let provider = CGDataProvider(data: pixelData as CFData) else { return nil }
         return CGImage(
             width: side,
             height: side,
             bitsPerComponent: 8,
             bitsPerPixel: 32,
             bytesPerRow: bytesPerRow,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
             provider: provider,
             decode: nil,
             shouldInterpolate: false,

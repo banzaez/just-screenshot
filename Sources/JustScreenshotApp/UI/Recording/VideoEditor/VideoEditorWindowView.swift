@@ -8,6 +8,7 @@ public struct VideoEditorWindowView: View {
     @State private var justCopied = false
     @State private var justCopiedTask: Task<Void, Never>?
     @State private var confirmDelete = false
+    @State private var activeExportRunID: UUID?
 
     public init(
         model: VideoEditorModel,
@@ -410,6 +411,55 @@ public struct VideoEditorWindowView: View {
         }
     }
 
+    private func runExportTask(
+        statusText: String,
+        estimatedSizeText: String,
+        operation: @escaping @Sendable (@escaping @Sendable (Double) -> Void) async throws -> Void,
+        onSuccess: @escaping @MainActor () -> Void
+    ) {
+        let runID = UUID()
+        activeExportRunID = runID
+        model.pause()
+        model.isExporting = true
+        model.exportProgress = 0.0
+        model.exportStartTime = Date()
+        model.exportEstimatedSizeText = estimatedSizeText
+        model.exportStatusText = statusText
+
+        let task = Task { @MainActor in
+            defer {
+                if self.activeExportRunID == runID {
+                    self.activeExportRunID = nil
+                    self.model.clearExportTask()
+                }
+            }
+            do {
+                let onProgress: @Sendable (Double) -> Void = { progress in
+                    Task { @MainActor in
+                        guard self.activeExportRunID == runID else { return }
+                        self.model.exportProgress = progress
+                    }
+                }
+                try await operation(onProgress)
+                try Task.checkCancellation()
+                guard self.activeExportRunID == runID else { return }
+                self.model.isExporting = false
+                onSuccess()
+            } catch is CancellationError {
+                guard self.activeExportRunID == runID else { return }
+                self.model.isExporting = false
+            } catch {
+                guard self.activeExportRunID == runID else { return }
+                self.model.isExporting = false
+                let alert = NSAlert()
+                alert.messageText = L("video_editor.export_error")
+                alert.informativeText = error.localizedDescription
+                alert.runModal()
+            }
+        }
+        model.registerExportTask(task)
+    }
+
     private func performCopy() {
         if !model.hasEdits {
             let pb = NSPasteboard.general
@@ -419,60 +469,30 @@ public struct VideoEditorWindowView: View {
             return
         }
 
-        model.pause()
-        model.isExporting = true
-        model.exportProgress = 0.0
-        model.exportStartTime = Date()
-        model.exportEstimatedSizeText = estimateExportSizeText(format: .mp4)
-        model.exportStatusText = L("video_editor.exporting_mp4")
-
         let options = model.currentExportOptions()
         let sourceURL = model.videoURL
         let tempDir = FileManager.default.temporaryDirectory
         cleanupStaleCopiedClips(in: tempDir)
         let targetURL = tempDir.appendingPathComponent("JustScreenshot-Clip-\(UUID().uuidString.prefix(8)).mp4")
 
-        let task = Task {
-            defer {
-                Task { @MainActor in
-                    self.model.clearExportTask()
-                }
-            }
-            do {
-                let onProgress: @Sendable (Double) -> Void = { progress in
-                    Task { @MainActor in
-                        self.model.exportProgress = progress
-                    }
-                }
+        runExportTask(
+            statusText: L("video_editor.exporting_mp4"),
+            estimatedSizeText: estimateExportSizeText(format: .mp4),
+            operation: { onProgress in
                 try await VideoExportService.shared.exportVideo(
                     sourceURL: sourceURL,
                     destinationURL: targetURL,
                     options: options,
                     progressHandler: onProgress
                 )
-                try Task.checkCancellation()
-                await MainActor.run {
-                    self.model.isExporting = false
-                    let pb = NSPasteboard.general
-                    pb.clearContents()
-                    pb.writeObjects([targetURL as NSURL])
-                    self.triggerCopiedBadge()
-                }
-            } catch is CancellationError {
-                await MainActor.run {
-                    self.model.isExporting = false
-                }
-            } catch {
-                await MainActor.run {
-                    self.model.isExporting = false
-                    let alert = NSAlert()
-                    alert.messageText = L("video_editor.export_error")
-                    alert.informativeText = error.localizedDescription
-                    alert.runModal()
-                }
+            },
+            onSuccess: {
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.writeObjects([targetURL as NSURL])
+                self.triggerCopiedBadge()
             }
-        }
-        model.registerExportTask(task)
+        )
     }
 
     private func cleanupStaleCopiedClips(in tempDir: URL) {
@@ -494,19 +514,20 @@ public struct VideoEditorWindowView: View {
         model.pause()
 
         let savePanel = NSSavePanel()
+        let statusText: String
         switch format {
         case .mp4:
             savePanel.allowedContentTypes = [.mpeg4Movie]
             savePanel.nameFieldStringValue = "VideoEdit.mp4"
-            model.exportStatusText = L("video_editor.exporting_mp4")
+            statusText = L("video_editor.exporting_mp4")
         case .gif:
             savePanel.allowedContentTypes = [.gif]
             savePanel.nameFieldStringValue = "Animation.gif"
-            model.exportStatusText = L("video_editor.exporting_gif")
+            statusText = L("video_editor.exporting_gif")
         case .webp:
             savePanel.allowedContentTypes = [.webP]
             savePanel.nameFieldStringValue = "Animation.webp"
-            model.exportStatusText = L("video_editor.exporting_webp")
+            statusText = L("video_editor.exporting_webp")
         }
         savePanel.directoryURL = ImageExporter.defaultSaveDirectoryURL()
         savePanel.canCreateDirectories = true
@@ -514,26 +535,13 @@ public struct VideoEditorWindowView: View {
         NSApp.activate()
         guard savePanel.runModal() == .OK, let targetURL = savePanel.url else { return }
 
-        model.isExporting = true
-        model.exportProgress = 0.0
-        model.exportStartTime = Date()
-        model.exportEstimatedSizeText = estimateExportSizeText(format: format)
-
         let options = model.currentExportOptions(gifFPS: 15)
         let sourceURL = model.videoURL
 
-        let task = Task {
-            defer {
-                Task { @MainActor in
-                    self.model.clearExportTask()
-                }
-            }
-            do {
-                let onProgress: @Sendable (Double) -> Void = { progress in
-                    Task { @MainActor in
-                        self.model.exportProgress = progress
-                    }
-                }
+        runExportTask(
+            statusText: statusText,
+            estimatedSizeText: estimateExportSizeText(format: format),
+            operation: { onProgress in
                 switch format {
                 case .mp4:
                     try await VideoExportService.shared.exportVideo(
@@ -557,38 +565,22 @@ public struct VideoEditorWindowView: View {
                         progressHandler: onProgress
                     )
                 }
-
-                try Task.checkCancellation()
-                await MainActor.run {
-                    self.model.isExporting = false
-                    if format == .mp4 {
-                        let crop = self.model.hasCustomCrop ? self.model.cropRect : CGRect(x: 0, y: 0, width: 1, height: 1)
-                        let outW = max(1, Int(self.model.naturalSize.width * crop.width))
-                        let outH = max(1, Int(self.model.naturalSize.height * crop.height))
-                        let outDur = max(0.1, (self.model.trimEnd - self.model.trimStart) / Double(max(0.1, self.model.playbackRate)))
-                        HistoryStore.shared.addVideo(
-                            url: targetURL,
-                            width: outW,
-                            height: outH,
-                            duration: outDur
-                        )
-                    }
-                    NSWorkspace.shared.activateFileViewerSelecting([targetURL])
+            },
+            onSuccess: {
+                if format == .mp4 {
+                    let crop = self.model.hasCustomCrop ? self.model.cropRect : CGRect(x: 0, y: 0, width: 1, height: 1)
+                    let outW = max(1, Int(self.model.naturalSize.width * crop.width))
+                    let outH = max(1, Int(self.model.naturalSize.height * crop.height))
+                    let outDur = max(0.1, (self.model.trimEnd - self.model.trimStart) / Double(max(0.1, self.model.playbackRate)))
+                    HistoryStore.shared.addVideo(
+                        url: targetURL,
+                        width: outW,
+                        height: outH,
+                        duration: outDur
+                    )
                 }
-            } catch is CancellationError {
-                await MainActor.run {
-                    self.model.isExporting = false
-                }
-            } catch {
-                await MainActor.run {
-                    self.model.isExporting = false
-                    let alert = NSAlert()
-                    alert.messageText = L("video_editor.export_error")
-                    alert.informativeText = error.localizedDescription
-                    alert.runModal()
-                }
+                NSWorkspace.shared.activateFileViewerSelecting([targetURL])
             }
-        }
-        model.registerExportTask(task)
+        )
     }
 }

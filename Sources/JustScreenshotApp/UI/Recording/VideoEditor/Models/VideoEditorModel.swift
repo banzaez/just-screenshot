@@ -183,6 +183,8 @@ public final class VideoEditorModel {
     public var naturalSize: CGSize = .zero
 
     @ObservationIgnored private var timeObserverToken: Any?
+    @ObservationIgnored private var isLoopSeeking = false
+    @ObservationIgnored public var isScrubbing = false
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
     @ObservationIgnored private nonisolated(unsafe) var metadataTask: Task<Void, Never>?
     @ObservationIgnored private nonisolated(unsafe) var exportTask: Task<Void, Never>?
@@ -312,15 +314,13 @@ public final class VideoEditorModel {
     }
 
     public func currentExportOptions(gifFPS: Int = 15) -> VideoExportOptions {
-        let configuredFPS = AppSettings.shared.recordingFrameRate
-        let resolvedGifFPS = min(gifFPS, max(5, configuredFPS))
         return VideoExportOptions(
             trimStart: trimStart,
             trimEnd: trimEnd,
             playbackRate: playbackRate,
             cropRect: hasCustomCrop ? cropRect : nil,
-            gifFPS: resolvedGifFPS,
-            outputFPS: configuredFPS,
+            gifFPS: max(5, min(30, gifFPS)),
+            outputFPS: nil,
             annotations: annotations,
             blurStyle: blurStyle,
             blurIntensity: blurIntensity,
@@ -422,7 +422,9 @@ public final class VideoEditorModel {
     }
 
     public func cleanup() {
-        flushStateSave()
+        if saveStateTask != nil {
+            flushStateSave()
+        }
         metadataTask?.cancel()
         metadataTask = nil
         exportTask?.cancel()
@@ -447,10 +449,19 @@ public final class VideoEditorModel {
                     self.updateCameraState()
                 }
                 // Зацикливание внутри диапазона trimStart...trimEnd только во время воспроизведения
-                if self.isPlaying && sec >= self.trimEnd {
-                    self.seek(to: self.trimStart, exact: true)
-                    self.player.play()
-                    self.player.rate = self.playbackRate
+                if self.isPlaying && !self.isScrubbing && !self.isLoopSeeking && sec >= self.trimEnd {
+                    self.isLoopSeeking = true
+                    let target = CMTime(seconds: self.trimStart, preferredTimescale: 600)
+                    self.player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                        Task { @MainActor [weak self] in
+                            guard let self else { return }
+                            self.isLoopSeeking = false
+                            if self.isPlaying {
+                                self.player.play()
+                                self.player.rate = self.playbackRate
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -486,9 +497,16 @@ public final class VideoEditorModel {
                 guard !Task.isCancelled else { return }
                 self.duration = dur
                 if !self.hasUserEditedTrim {
+                    let wasRestoring = self.isRestoringState
+                    self.isRestoringState = true
                     self.trimEnd = dur
+                    self.isRestoringState = wasRestoring
                 } else {
+                    let wasRestoring = self.isRestoringState
+                    self.isRestoringState = true
+                    self.trimStart = min(max(0, self.trimStart), max(0, dur - 0.1))
                     self.trimEnd = min(dur, max(self.trimStart + 0.1, self.trimEnd))
+                    self.isRestoringState = wasRestoring
                 }
                 await self.generateThumbnails(count: 10)
             }
@@ -539,7 +557,7 @@ public final class VideoEditorModel {
     }
 
     public func play() {
-        if currentTime >= trimEnd {
+        if currentTime < trimStart || currentTime >= trimEnd {
             seek(to: trimStart, exact: true)
         }
         player.play()
@@ -664,6 +682,10 @@ public final class VideoEditorModel {
         let newItem = VideoAnnotationItem(type: .blur, rect: rect)
         annotations.append(newItem)
         selectedAnnotationID = newItem.id
+    }
+
+    public func beginEditGesture() {
+        pushUndoSnapshot()
     }
 
     public func updateAnnotation(_ item: VideoAnnotationItem) {
