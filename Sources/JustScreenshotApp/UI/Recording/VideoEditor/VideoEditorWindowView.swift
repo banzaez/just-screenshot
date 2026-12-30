@@ -3,6 +3,8 @@ import AVKit
 
 /// Главное окно профессионального видеоредактора
 public struct VideoEditorWindowView: View {
+    static let minimumSize = CGSize(width: 1040, height: 540)
+
     var model: VideoEditorModel
     var onDelete: (() -> Void)?
     @State private var justCopied = false
@@ -316,6 +318,7 @@ public struct VideoEditorWindowView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
         .preferredColorScheme(.dark)
         .confirmationDialog(
             L("delete_confirm.title"),

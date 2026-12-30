@@ -45,7 +45,7 @@ extension AppWindowManager {
             }
         )
         let window = makeGlassWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 880, height: 620),
+            contentRect: NSRect(x: 0, y: 0, width: 960, height: 620),
             title: L("history.title"),
             minSize: NSSize(width: 720, height: 460),
             rootView: view
