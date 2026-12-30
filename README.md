@@ -23,13 +23,13 @@
 ## 📸 Screenshots
 
 <p align="center">
-  <img src="docs/images/capture-and-hud.jpg?v=2" alt="Just Screenshot Precision Capture & Floating HUD" width="100%" />
+  <img src="docs/images/capture-and-hud.jpg?v=3" alt="Just Screenshot Precision Capture & Floating HUD" width="100%" />
   <br>
-  <em>Precision Capture with Pixel Loupe, HEX Sampler, and Liquid Glass Quick-Access HUD</em>
+  <em>Precision Capture with Capture Palette, Pixel Loupe, HEX Sampler, and Quick-Access HUD</em>
 </p>
 
 <p align="center">
-  <img src="docs/images/annotation-studio.jpg?v=2" alt="Just Screenshot Annotation Studio" width="100%" />
+  <img src="docs/images/annotation-studio.jpg?v=3" alt="Just Screenshot Annotation Studio" width="100%" />
   <br>
   <em>Annotation Studio with Presentation Gradient Backdrops, Step Badges, and Privacy Redaction</em>
 </p>
@@ -40,10 +40,10 @@
 
 - **⚡ Native Performance**: Built pure Swift 6 with AppKit & SwiftUI — instantaneous launch, sub-10ms capture response, zero Electron bloat.
 - **📸 High-Precision Capture**: Interactive pixel-level crosshair, real-time magnifying loupe with HEX color sampler, and smart window snapping.
-- **🎥 Next-Gen Screen Recording**: 60 FPS hardware acceleration via Apple **ScreenCaptureKit**, simultaneous microphone/system audio, live keystroke display, and click animations.
-- **🎬 Smart Zoom & Video Trimmer**: Dynamic cursor-following camera zoom, in-app video trimming, playback speed control (0.5x–2x), and annotation burn-in.
-- **🎨 Social-Ready Presentation Backdrops**: Turn screenshots into polished graphics with designer gradient canvas presets, drop shadows, and Liquid Glass borders.
-- **✏️ Pro Annotation Studio**: Arrows, bezier curves, auto-incrementing step markers (1-2-3), text callouts, redaction blur, loupe zoom, and spotlight focus.
+- **🎥 Next-Gen Screen Recording**: Hardware-accelerated recording via Apple **ScreenCaptureKit** (configurable 5/10/15/24/30/60 FPS), simultaneous microphone/system audio, keystroke display, and click animations.
+- **🎬 Smart Zoom & Video Trimmer**: Dynamic cursor-following camera zoom, in-app video trimming, playback speed control (0.5x–8x), post-processing keystrokes/click ripples, and annotation burn-in.
+- **🎨 Social-Ready Presentation Backdrops**: Turn screenshots into polished graphics with designer gradient canvas presets, drop shadows, and rounded macOS window frames.
+- **✏️ Pro Annotation Studio**: Arrows, bezier curves, auto-incrementing step markers (1-2-3), text callouts, redaction blur, one-click Auto-Redact, in-editor OCR, loupe zoom, and spotlight focus.
 - **🔍 Private On-Device OCR**: Instant text extraction from screen selections using Apple **Vision** framework without cloud latency or data transmission.
 - **📌 Pin to Screen**: Float screenshots on top of all windows with adjustable opacity for seamless side-by-side reference.
 - **🔒 Privacy First**: Zero tracking, zero telemetry, no accounts required. All processing stays strictly local on your Mac.
@@ -60,9 +60,9 @@
 - **Multi-Monitor Awareness**: Handles mixed-DPI multi-display setups seamlessly across Retina and external monitors.
 
 ### 2. High-Performance Screen Recording
-- **ScreenCaptureKit Engine**: Low-CPU, low-latency 60 FPS recording directly from Apple's modern graphics pipeline.
-- **Live Overlays & Visual Feedback**:
-  - **Live Keystroke Visualizer**: Formats and displays pressed modifier combinations and hotkeys on-screen during recording.
+- **ScreenCaptureKit Engine**: Low-CPU, low-latency recording directly from Apple's modern graphics pipeline with configurable **5, 10, 15, 24, 30, or 60 FPS**.
+- **Recording Controls & Overlays**:
+  - **Keystroke Visualizer**: Formats and displays pressed modifier combinations and hotkeys (rendered in post-processing).
   - **Cursor Click Effects**: Animated concentric ripples for left and right mouse clicks.
   - **Bounds & Frame Guide**: Pulsing boundary frame with darkened vignette dimming outside the active capture area.
   - **Floating Control Dock**: In-recording toolbar to pause, resume, discard, or finish recordings with an elapsed timer.
@@ -76,14 +76,15 @@
 ### 3. Video Studio & Smart Zoom
 - **Smart Zoom (Camera Follow)**: Automatically tracks cursor movements and click events to create smooth, cinematic camera pans and zooms (inspired by professional screencast tools).
 - **Timeline Trimmer**: Frame-accurate visual timeline with video preview thumbnails and adjustable In/Out trim markers.
-- **Playback Controls**: Variable playback rates (0.5x, 1x, 1.5x, 2x) for rapid reviewing.
-- **Annotation Burn-In**: Overlay shapes, text callouts, and blurs directly into exported video files.
+- **Playback Controls**: Variable playback rates (**0.5x, 1x, 1.5x, 2x, 2.5x, 3x, 4x, 8x**) for rapid reviewing and speed-ramped exports.
+- **Post-Processing Overlays & Burn-In**: Toggle keystrokes and click ripples and overlay shapes, text callouts, and blurs directly into exported video files.
 
 ### 4. Annotation Studio & Presentation Canvas
 - **Drawing Tools**: Linear arrows, curved bezier arrows, rectangles, rounded cards, and ellipses.
 - **Step Counters (1-2-3)**: Auto-incrementing numbered badge markers — ideal for bug repro steps and technical documentation.
 - **Spotlight & Loupe**: Dim the background to illuminate focus regions or magnify details with a circular optical loupe.
-- **Privacy Redaction**: Pixelate / blur sensitive credentials, passwords, tokens, and personal data.
+- **Privacy Redaction & Auto-Redact**: Pixelate / blur sensitive credentials, passwords, tokens, and personal data manually or with one-click on-device **Auto-Redact**.
+- **In-Editor OCR**: Extract text straight from the annotation editor toolbar via Apple **Vision**.
 - **Presentation Canvas Backdrops**: Wrap captures in gradient canvas backgrounds with rounded corners and soft drop shadows:
   - 🌌 *Aurora* • 🌊 *Ocean* • 🌅 *Sunset* • 🌲 *Forest* • 🪨 *Graphite* • ❄️ *Snow*
 - **Undo / Redo History**: Full transactional history with standard keyboard shortcuts.
@@ -95,6 +96,8 @@ Right after capture, an elegant floating card appears non-intrusively near your 
 - **Edit**: Open directly in the full-screen annotation canvas.
 - **Pin**: Detach into an always-on-top reference widget.
 - **OCR**: Extract text into your clipboard in under a second.
+- **QR Code Detection**: Automatically detects QR codes in captures with one-click copy or open link.
+- **Share**: Send captures directly via the native macOS share sheet.
 - **Stack Manager**: Handles burst captures with automatic card stacking.
 
 ### 6. On-Device OCR (Optical Character Recognition)
@@ -105,7 +108,7 @@ Right after capture, an elegant floating card appears non-intrusively near your 
 - **Menu Bar Utility**: Runs unobtrusively in the system status bar (`LSUIElement`) with zero Dock clutter.
 - **Launch at Login**: Managed via modern Apple `SMAppService` API.
 - **Seamless Auto-Updates**: Ed25519 cryptographically signed updates powered by **Sparkle 2**.
-- **Liquid Glass Settings**: macOS Sonoma-inspired translucent UI with customizable keyboard recorder.
+- **Studio UI & Settings**: Native dark-first `StudioStyle` design system with customizable keyboard recorder.
 - **8 Built-In Languages**: 🇺🇸 English, 🇩🇪 German, 🇫🇷 French, 🇪🇸 Spanish, 🇯🇵 Japanese, 🇨🇳 Chinese, 🇺🇦 Ukrainian, 🇷🇺 Russian.
 
 ---
@@ -191,13 +194,15 @@ just-screenshot/
 │       ├── Core/             # Hotkey coordinator, OCR service, localization, settings
 │       ├── Recording/        # MP4, GIF, WebP exporters, cursor tracking, camera follow
 │       ├── UI/               # SwiftUI & AppKit presentation layers
+│       │   ├── DesignSystem/ # StudioStyle & shared surface styling
 │       │   ├── Editor/       # Annotation tools, canvas drawer, gradient presets
 │       │   ├── History/      # Thumbnail gallery, search, and library management
 │       │   ├── HUD/          # Floating quick-access action overlay
-│       │   ├── Overlay/      # Crosshair selection, pixel loupe, countdown
+│       │   ├── Onboarding/   # First-launch permissions & setup walkthrough
+│       │   ├── Overlay/      # CapturePalette, crosshair selection, pixel loupe
 │       │   ├── Pin/          # Floating always-on-top screenshot views
 │       │   ├── Recording/    # Live recording frame, HUD, and video timeline trimmer
-│       │   └── Settings/     # Translucent Liquid Glass preferences tabs
+│       │   └── Settings/     # Native preferences tabs
 │       └── Resources/        # High-res AppIcon and graphical assets
 ├── Tests/                    # Unit test suite
 ├── scripts/                  # Build, packaging, certificate setup, and release scripts
