@@ -9,6 +9,25 @@ import CoreGraphics
 @Suite("Capture Geometry, Sampler & Shortcuts Tests")
 struct CaptureAndGeometryTests {
 
+    @Test func pinCascadeFitsVisibleScreen() {
+        for screen in [
+            NSRect(x: 0, y: 0, width: 1280, height: 800),
+            NSRect(x: -800, y: -120, width: 800, height: 1280)
+        ] {
+            let size = NSSize(width: screen.width * 0.6, height: screen.height * 0.6)
+            let origins = (0...8).map { AppWindowManager.pinOrigin(size: size, visible: screen, index: $0) }
+            #expect(origins[0] == origins[8])
+            for index in 0..<8 {
+                let frame = NSRect(origin: origins[index], size: size)
+                #expect(screen.contains(frame))
+                if index > 0 {
+                    #expect(origins[index].x > origins[index - 1].x)
+                    #expect(origins[index].y < origins[index - 1].y)
+                }
+            }
+        }
+    }
+
     @Test func testScreenPixelSamplerReadsExactRGB() throws {
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
@@ -253,6 +272,37 @@ struct CaptureAndGeometryTests {
         #expect(ImageExporter.formattedFilename(prefix: "Screenshot", format: .png, date: date) == "Screenshot 2026-12-30 20.05.09.png")
         #expect(ImageExporter.formattedFilename(prefix: "Annotated", format: .jpeg, date: date) == "Annotated 2026-12-30 20.05.09.jpg")
         #expect(ImageExporter.formattedFilename(prefix: "Shot", format: .webp, date: date) == "Shot 2026-12-30 20.05.09.webp")
+    }
+
+    @Test @MainActor func testURLCommandRouterAndRetentionSettingsPersistence() throws {
+        #expect(URLCommandRouter.parse(try #require(URL(string: "justscreenshot://capture"))) == .captureArea(delaySeconds: 0))
+        #expect(URLCommandRouter.parse(try #require(URL(string: "justscreenshot://area?delay=5"))) == .captureArea(delaySeconds: 5))
+        #expect(URLCommandRouter.parse(try #require(URL(string: "justscreenshot://capture?delay=99"))) == .captureArea(delaySeconds: 30))
+        #expect(URLCommandRouter.parse(try #require(URL(string: "justscreenshot://window"))) == .captureWindow)
+        #expect(URLCommandRouter.parse(try #require(URL(string: "justscreenshot://screen"))) == .captureScreen)
+        #expect(URLCommandRouter.parse(try #require(URL(string: "justscreenshot://ocr"))) == .captureText)
+        #expect(URLCommandRouter.parse(try #require(URL(string: "justscreenshot://repeat"))) == .repeatLast)
+        #expect(URLCommandRouter.parse(try #require(URL(string: "justscreenshot://record"))) == .record)
+        #expect(URLCommandRouter.parse(try #require(URL(string: "justscreenshot://history"))) == .openHistory)
+        #expect(URLCommandRouter.parse(try #require(URL(string: "justscreenshot://settings"))) == .openSettings)
+        #expect(URLCommandRouter.parse(try #require(URL(string: "justscreenshot://clipboard"))) == .editClipboard)
+        #expect(URLCommandRouter.parse(try #require(URL(string: "JUSTSCREENSHOT://palette"))) == .togglePalette)
+        #expect(URLCommandRouter.parse(try #require(URL(string: "https://example.com/capture"))) == nil)
+        #expect(URLCommandRouter.parse(try #require(URL(string: "justscreenshot://unknown"))) == nil)
+
+        let suiteName = "com.justscreenshot.test.retention.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.historyMaxAgeDays == 0)
+        #expect(settings.historyMaxStorageGB == 0)
+
+        settings.historyMaxAgeDays = 30
+        settings.historyMaxStorageGB = 2
+        let reloaded = AppSettings(defaults: defaults)
+        #expect(reloaded.historyMaxAgeDays == 30)
+        #expect(reloaded.historyMaxStorageGB == 2)
     }
 }
 

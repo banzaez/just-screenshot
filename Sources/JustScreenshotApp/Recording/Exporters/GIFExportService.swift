@@ -36,20 +36,19 @@ public final class GIFExportService: Sendable {
             ]
             CGImageDestinationSetProperties(destination, gifProperties as CFDictionary)
 
-            let frameProperties: [String: Any] = [
-                kCGImagePropertyGIFDictionary as String: [
-                    kCGImagePropertyGIFUnclampedDelayTime as String: plan.frameDelay,
-                    kCGImagePropertyGIFDelayTime as String: plan.frameDelay
-                ]
-            ]
-
             let decodedFrames = try await AnimatedFrameExtractor.extractFrames(
                 asset: asset,
                 plan: plan,
                 options: options,
                 maxDimension: 800
-            ) { image, frameIndex in
-                CGImageDestinationAddImage(destination, image, frameProperties as CFDictionary)
+            ) { image, frameIndex, frameDelay in
+                let dynamicProps: [String: Any] = [
+                    kCGImagePropertyGIFDictionary as String: [
+                        kCGImagePropertyGIFUnclampedDelayTime as String: frameDelay,
+                        kCGImagePropertyGIFDelayTime as String: frameDelay
+                    ]
+                ]
+                CGImageDestinationAddImage(destination, image, dynamicProps as CFDictionary)
                 progressHandler(min(0.99, Double(frameIndex) / Double(plan.expectedFrames)))
             }
 

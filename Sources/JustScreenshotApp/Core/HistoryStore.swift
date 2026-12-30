@@ -494,6 +494,87 @@ public final class HistoryStore {
         }.value
     }
 
+    /// Применяет политику хранения истории по возрасту (в днях) и объёму (в байтах).
+    /// Избранные записи (`isFavorite`) всегда защищены от автоочистки; внешние видео на диске не удаляются.
+    public func enforceRetentionPolicy(
+        maxAgeDays: Int? = nil,
+        maxStorageBytes: Int64? = nil,
+        now: Date = Date()
+    ) async {
+        let ageDays = maxAgeDays ?? AppSettings.shared.historyMaxAgeDays
+        let sizeLimit: Int64 = maxStorageBytes ?? (
+            AppSettings.shared.historyMaxStorageGB > 0
+                ? Int64(AppSettings.shared.historyMaxStorageGB) * 1_073_741_824
+                : 0
+        )
+        guard ageDays > 0 || sizeLimit > 0 else { return }
+
+        var removedAny = false
+
+        func evictEntry(_ evicted: HistoryEntry) {
+            pendingImageWrites.removeValue(forKey: evicted.id)?.task.cancel()
+            inFlightThumbnails.removeValue(forKey: evicted.id)?.cancel()
+            ocrTasks.removeValue(forKey: evicted.id)?.cancel()
+            thumbnails.removeObject(forKey: evicted.id as NSUUID)
+            if evicted.externalFilePath == nil {
+                let primaryURL = fileURL(for: evicted)
+                let urls = evicted.kind == .image
+                    ? [primaryURL] + companionImageURLs(forImageURL: primaryURL)
+                    : [primaryURL]
+                removeURLsInBackground(urls)
+            }
+            removedAny = true
+        }
+
+        if ageDays > 0 {
+            let cutoff = now.addingTimeInterval(-TimeInterval(ageDays) * 86_400)
+            let expiredIDs = Set(entries.filter { !$0.isFavorite && $0.date < cutoff }.map(\.id))
+            if !expiredIDs.isEmpty {
+                let expired = entries.filter { expiredIDs.contains($0.id) }
+                entries.removeAll { expiredIDs.contains($0.id) }
+                for item in expired {
+                    evictEntry(item)
+                }
+            }
+        }
+
+        if sizeLimit > 0 {
+            let itemsWithURLs: [(UUID, [URL])] = entries.map { entry in
+                let primary = fileURL(for: entry)
+                let urls = entry.kind == .image
+                    ? [primary] + companionImageURLs(forImageURL: primary)
+                    : [primary]
+                return (entry.id, urls)
+            }
+            let sizeMap: [UUID: Int64] = await Task.detached(priority: .utility) {
+                var result: [UUID: Int64] = [:]
+                for (id, urls) in itemsWithURLs {
+                    var entryBytes: Int64 = 0
+                    for url in urls {
+                        if let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
+                           let size = values.fileSize {
+                            entryBytes += Int64(size)
+                        }
+                    }
+                    result[id] = entryBytes
+                }
+                return result
+            }.value
+
+            var totalBytes = entries.reduce(Int64(0)) { $0 + (sizeMap[$1.id] ?? 0) }
+            while totalBytes > sizeLimit,
+                  let evictIndex = entries.lastIndex(where: { !$0.isFavorite }) {
+                let evicted = entries.remove(at: evictIndex)
+                totalBytes -= (sizeMap[evicted.id] ?? 0)
+                evictEntry(evicted)
+            }
+        }
+
+        if removedAny {
+            saveIndex()
+        }
+    }
+
     private func completeWrite(id: UUID, token: UUID, success: Bool) {
         guard let pending = pendingImageWrites[id], pending.token == token else { return }
         pendingImageWrites.removeValue(forKey: id)

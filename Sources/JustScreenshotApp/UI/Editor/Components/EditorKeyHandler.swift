@@ -77,6 +77,8 @@ public struct EditorKeyHandlerModifier: ViewModifier {
         switch keyCode {
         case kVK_ANSI_V: return .select
         case kVK_ANSI_A: return .arrow
+        case kVK_ANSI_L: return .line
+        case kVK_ANSI_P: return .pen
         case kVK_ANSI_R: return .rectangle
         case kVK_ANSI_U: return .roundedRect
         case kVK_ANSI_O: return .ellipse

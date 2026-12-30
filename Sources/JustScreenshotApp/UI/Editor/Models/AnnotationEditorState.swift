@@ -53,6 +53,7 @@ public struct SavedAnnotationItem: Codable, Sendable, Equatable {
     public let rotationAngle: Double
     public let scaleFactor: Double
     public let curveOffset: CGFloat
+    public let points: [CGPoint]?
 
     public init(from item: AnnotationItem) {
         self.id = item.id
@@ -67,6 +68,7 @@ public struct SavedAnnotationItem: Codable, Sendable, Equatable {
         self.rotationAngle = item.rotationAngle
         self.scaleFactor = item.scaleFactor
         self.curveOffset = item.curveOffset
+        self.points = item.points.isEmpty ? nil : item.points
     }
 
     public func toAnnotationItem() -> AnnotationItem? {
@@ -83,7 +85,8 @@ public struct SavedAnnotationItem: Codable, Sendable, Equatable {
             fontSize: fontSize,
             rotationAngle: rotationAngle,
             scaleFactor: scaleFactor,
-            curveOffset: curveOffset
+            curveOffset: curveOffset,
+            points: points ?? []
         )
     }
 }

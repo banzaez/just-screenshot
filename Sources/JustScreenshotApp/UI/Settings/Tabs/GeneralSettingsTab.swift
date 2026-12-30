@@ -159,6 +159,53 @@ struct GeneralSettingsTab: View {
                 }
             }
 
+            // История и хранилище (автоочистка по сроку и объёму)
+            GlassCard {
+                VStack(alignment: .leading, spacing: 14) {
+                    GlassSectionHeader(
+                        title: L("settings.history.header"),
+                        systemImage: "clock.arrow.circlepath",
+                        iconColor: .orange
+                    )
+
+                    HStack {
+                        Text(L("settings.history.max_age"))
+                            .font(.system(size: 12))
+                        Spacer()
+                        Picker("", selection: $settings.historyMaxAgeDays) {
+                            ForEach(AppSettings.supportedHistoryMaxAgeDays, id: \.self) { days in
+                                Text(days == 0 ? L("settings.history.unlimited") : L("settings.history.days_short", days))
+                                    .tag(days)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(width: 260)
+                    }
+
+                    GlassDivider()
+
+                    HStack {
+                        Text(L("settings.history.max_size"))
+                            .font(.system(size: 12))
+                        Spacer()
+                        Picker("", selection: $settings.historyMaxStorageGB) {
+                            ForEach(AppSettings.supportedHistoryMaxStorageGB, id: \.self) { gb in
+                                Text(gb == 0 ? L("settings.history.unlimited") : L("settings.history.gb_short", gb))
+                                    .tag(gb)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(width: 260)
+                    }
+
+                    Text(L("settings.history.favorites_protected"))
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                }
+            }
+
             // Запись экрана (только глобальные параметры, которых нет на панели записи)
             GlassCard {
                 VStack(alignment: .leading, spacing: 14) {
@@ -271,6 +318,12 @@ struct GeneralSettingsTab: View {
         .onAppear {
             launchAtLogin.refreshStatus()
             permissions.refresh()
+        }
+        .onChange(of: settings.historyMaxAgeDays) { _, _ in
+            Task { await HistoryStore.shared.enforceRetentionPolicy() }
+        }
+        .onChange(of: settings.historyMaxStorageGB) { _, _ in
+            Task { await HistoryStore.shared.enforceRetentionPolicy() }
         }
     }
 

@@ -127,6 +127,28 @@ enum AnnotationCanvasDrawer {
             var p = Path()
             drawCurvedArrow(from: item.startPoint, to: item.endPoint, curveOffset: item.curveOffset, path: &p, headLength: max(14, item.lineWidth * 3.2))
             context.stroke(p, with: .color(item.color), style: style)
+        case .line:
+            var p = Path()
+            p.move(to: item.startPoint)
+            p.addLine(to: item.endPoint)
+            context.stroke(p, with: .color(item.color), style: style)
+        case .pen:
+            let pts = item.points.isEmpty ? [item.startPoint, item.endPoint] : item.points
+            guard let first = pts.first else { break }
+            var p = Path()
+            p.move(to: first)
+            if pts.count == 2 {
+                p.addLine(to: pts[1])
+            } else if pts.count > 2 {
+                for i in 1..<(pts.count - 1) {
+                    let mid = CGPoint(x: (pts[i].x + pts[i + 1].x) / 2, y: (pts[i].y + pts[i + 1].y) / 2)
+                    p.addQuadCurve(to: mid, control: pts[i])
+                }
+                if let last = pts.last {
+                    p.addLine(to: last)
+                }
+            }
+            context.stroke(p, with: .color(item.color), style: style)
         case .rectangle:
             context.stroke(Path(rect), with: .color(item.color), style: style)
         case .roundedRect:

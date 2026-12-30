@@ -624,4 +624,42 @@ extension IsolatedHistoryStoreTests {
         let reloaded = HistoryStore(directory: dir, observeTermination: false)
         #expect(reloaded.entries.first(where: { $0.id == id })?.ocrText == "Invoice 2026-1234")
     }
+
+    @Test @MainActor func retentionPolicyEvictsOldAndOversizedWhileProtectingFavorites() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("HistoryRetention-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = HistoryStore(directory: dir, observeTermination: false)
+        let img = makeSolidNSImage(size: NSSize(width: 64, height: 64), color: .systemBlue)
+
+        let favID = UUID()
+        let oldID = UUID()
+        let recentID = UUID()
+        let newestID = UUID()
+
+        _ = store.add(img, id: oldID)
+        _ = store.add(img, id: favID)
+        _ = store.add(img, id: recentID)
+        _ = store.add(img, id: newestID)
+
+        store.toggleFavorite(id: favID)
+        await store.waitForPendingWrite(id: oldID)
+        await store.waitForPendingWrite(id: favID)
+        await store.waitForPendingWrite(id: recentID)
+        await store.waitForPendingWrite(id: newestID)
+
+        let futureNow = Date().addingTimeInterval(40 * 86_400)
+        // Все записи старше 30 дней: удаляются все не-избранные, избранная остаётся
+        await store.enforceRetentionPolicy(maxAgeDays: 30, maxStorageBytes: 0, now: futureNow)
+        #expect(store.entries.count == 1)
+        #expect(store.contains(id: favID))
+
+        // Проверка лимита по размеру (1 байт): удаляется не-избранная, избранная остаётся
+        let extraID = UUID()
+        _ = store.add(img, id: extraID)
+        await store.waitForPendingWrite(id: extraID)
+        await store.enforceRetentionPolicy(maxAgeDays: 0, maxStorageBytes: 1)
+        #expect(store.contains(id: favID))
+        #expect(!store.contains(id: extraID))
+    }
 }

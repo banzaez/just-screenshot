@@ -304,6 +304,29 @@ public enum AnnotationRenderer {
         case .curvedArrow:
             drawCurvedArrow(p1: p1, p2: p2, curveOffset: item.curveOffset, in: context, headLength: max(14, item.lineWidth * 3.2))
 
+        case .line:
+            context.move(to: p1)
+            context.addLine(to: p2)
+            context.strokePath()
+
+        case .pen:
+            let rawPoints = item.points.isEmpty ? [item.startPoint, item.endPoint] : item.points
+            let flipped = rawPoints.map { CGPoint(x: $0.x, y: imageSize.height - $0.y) }
+            guard let first = flipped.first else { break }
+            context.move(to: first)
+            if flipped.count == 2 {
+                context.addLine(to: flipped[1])
+            } else if flipped.count > 2 {
+                for i in 1..<(flipped.count - 1) {
+                    let mid = CGPoint(x: (flipped[i].x + flipped[i + 1].x) / 2, y: (flipped[i].y + flipped[i + 1].y) / 2)
+                    context.addQuadCurve(to: mid, control: flipped[i])
+                }
+                if let last = flipped.last {
+                    context.addLine(to: last)
+                }
+            }
+            context.strokePath()
+
         case .ellipse:
             let rect = CGRect(x: min(p1.x, p2.x), y: min(p1.y, p2.y), width: abs(p1.x - p2.x), height: abs(p1.y - p2.y))
             context.strokeEllipse(in: rect)

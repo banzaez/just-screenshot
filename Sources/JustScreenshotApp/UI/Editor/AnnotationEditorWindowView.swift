@@ -22,6 +22,7 @@ public struct AnnotationEditorWindowView: View {
     @State private var autoRedactTask: Task<Void, Never>?
     @State private var ocrTask: Task<Void, Never>?
     @State private var lastMagnification: CGFloat = 1.0
+    @State private var exportAt1x: Bool = EditorPreferences.exportAt1x
     @State private var editorToast: (text: String, icon: String)?
     @State private var editorToastTask: Task<Void, Never>?
 
@@ -285,6 +286,7 @@ public struct AnnotationEditorWindowView: View {
                     addShadow: $model.addShadow,
                     showWindowFrame: $model.showWindowFrame,
                     exportFormat: $settings.defaultExportFormat,
+                    exportAt1x: $exportAt1x,
                     justCopied: $justCopied,
                     onClose: onClose,
                     onDelete: onDelete,
@@ -293,9 +295,13 @@ public struct AnnotationEditorWindowView: View {
                         persistToHistory(model.renderFinalImage())
                     },
                     onSave: {
-                        onSave(model.renderFinalImage())
+                        let rendered = model.renderFinalImage()
+                        onSave(exportAt1x ? ImageExporter.downscaledTo1x(rendered) : rendered)
                     }
                 )
+                .onChange(of: exportAt1x) { _, newValue in
+                    EditorPreferences.exportAt1x = newValue
+                }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(StudioStyle.panel)
@@ -395,14 +401,15 @@ public struct AnnotationEditorWindowView: View {
 
     private func copyAction() {
         let finalImage = model.renderFinalImage()
-        let pngData = ImageExporter.pngData(from: finalImage)
-        if let pngData {
-            ImageExporter.copyToClipboard(pngData: pngData)
+        let clipboardImage = exportAt1x ? ImageExporter.downscaledTo1x(finalImage) : finalImage
+        let historyPNG = exportAt1x ? nil : ImageExporter.pngData(from: finalImage)
+        if let historyPNG {
+            ImageExporter.copyToClipboard(pngData: historyPNG)
         } else {
-            ImageExporter.copyToClipboard(finalImage)
+            ImageExporter.copyToClipboard(clipboardImage)
         }
         if model.hasUnsavedChanges {
-            persistToHistory(finalImage, preencodedPNG: pngData)
+            persistToHistory(finalImage, preencodedPNG: historyPNG)
         }
         justCopiedTask?.cancel()
         withAnimation(.easeInOut(duration: 0.18)) { justCopied = true }

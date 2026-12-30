@@ -11,6 +11,7 @@ public struct AnnotationCanvasView: View {
 
     @State private var dragStart: CGPoint?
     @State private var dragCurrent: CGPoint?
+    @State private var dragPoints: [CGPoint] = []
     @State private var mode: AnnotationDragMode = .idle
     @State private var snapshot: AnnotationItem?
     @State private var previewItem: AnnotationItem?
@@ -147,7 +148,8 @@ public struct AnnotationCanvasView: View {
             text: model.textInputString.isEmpty ? L("editor.default_text") : model.textInputString,
             counterNumber: model.nextCounterNumber,
             fontSize: model.fontSize,
-            scaleFactor: model.selectedTool == .magnifier ? 2.0 : 1.0
+            scaleFactor: model.selectedTool == .magnifier ? 2.0 : 1.0,
+            points: model.selectedTool == .pen ? dragPoints : []
         )
     }
 
@@ -169,12 +171,24 @@ public struct AnnotationCanvasView: View {
             break
         case .drawing:
             dragCurrent = loc
+            if model.selectedTool == .pen {
+                if let last = dragPoints.last {
+                    if hypot(loc.x - last.x, loc.y - last.y) >= 2.0 {
+                        dragPoints.append(loc)
+                    }
+                } else {
+                    dragPoints = [start, loc]
+                }
+            }
         case .moving:
             guard let snap = snapshot else { return }
             let dx = loc.x - start.x, dy = loc.y - start.y
             var moved = snap
             moved.startPoint = CGPoint(x: snap.startPoint.x + dx, y: snap.startPoint.y + dy)
             moved.endPoint = CGPoint(x: snap.endPoint.x + dx, y: snap.endPoint.y + dy)
+            if !snap.points.isEmpty {
+                moved.points = snap.points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+            }
             previewItem = moved
         case .handle(let h):
             guard let snap = snapshot else { return }
@@ -212,6 +226,7 @@ public struct AnnotationCanvasView: View {
 
         model.selectItem(id: nil)
         mode = .drawing
+        dragPoints = model.selectedTool == .pen ? [startLoc] : []
         snapshot = nil
         previewItem = nil
     }
@@ -234,6 +249,7 @@ public struct AnnotationCanvasView: View {
         let finishedPreview = previewItem
         let finishedStart = dragStart
         let finishedCurrent = dragCurrent
+        let finishedPoints = dragPoints
         resetGestureState()
 
         switch finishedMode {
@@ -247,7 +263,7 @@ public struct AnnotationCanvasView: View {
         case .drawing:
             guard model.selectedTool != .select, let start = finishedStart else { return }
             let end = finishedCurrent ?? interactions.modelPoint(value.location)
-            commitNewItem(start: start, end: end)
+            commitNewItem(start: start, end: end, points: finishedPoints)
 
         case .idle:
             break
@@ -257,12 +273,13 @@ public struct AnnotationCanvasView: View {
     private func resetGestureState() {
         dragStart = nil
         dragCurrent = nil
+        dragPoints = []
         mode = .idle
         snapshot = nil
         previewItem = nil
     }
 
-    private func commitNewItem(start: CGPoint, end: CGPoint) {
+    private func commitNewItem(start: CGPoint, end: CGPoint, points: [CGPoint] = []) {
         let dist = hypot(end.x - start.x, end.y - start.y)
         var newItem: AnnotationItem?
 
@@ -288,6 +305,20 @@ public struct AnnotationCanvasView: View {
                 counterNumber: model.nextCounterNumber,
                 fontSize: model.fontSize
             )
+        case .pen:
+            let stroke = points.count >= 2 ? points : (dist >= 2 ? [start, end] : [])
+            if stroke.count >= 2 {
+                let item = AnnotationItem(
+                    tool: .pen,
+                    startPoint: stroke.first ?? start,
+                    endPoint: stroke.last ?? end,
+                    color: model.selectedColor,
+                    lineWidth: model.lineWidth,
+                    points: stroke
+                )
+                model.appendItem(item, select: false)
+                return
+            }
         case .select, .crop:
             break
         case .magnifier:

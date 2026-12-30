@@ -15,6 +15,7 @@ public struct AnnotationItem: Identifiable, Sendable {
     public var rotationAngle: Double // в градусах (для не-линейных элементов)
     public var scaleFactor: Double
     public var curveOffset: CGFloat // смещение контрольной точки для изогнутых стрелок
+    public var points: [CGPoint] // точки свободного рисования для инструмента .pen
 
     public init(
         id: UUID = UUID(),
@@ -28,7 +29,8 @@ public struct AnnotationItem: Identifiable, Sendable {
         fontSize: CGFloat = 20.0,
         rotationAngle: Double = 0.0,
         scaleFactor: Double = 1.0,
-        curveOffset: CGFloat = 0.0
+        curveOffset: CGFloat = 0.0,
+        points: [CGPoint] = []
     ) {
         self.id = id
         self.tool = tool
@@ -42,6 +44,7 @@ public struct AnnotationItem: Identifiable, Sendable {
         self.rotationAngle = rotationAngle
         self.scaleFactor = scaleFactor
         self.curveOffset = curveOffset
+        self.points = points
     }
 
     @MainActor
@@ -49,11 +52,11 @@ public struct AnnotationItem: Identifiable, Sendable {
         text.isEmpty ? L("editor.default_text") : text
     }
 
-    /// Линейные элементы (стрелка, маркер) поворачиваются изменением концов отрезка
-    public var isLineLike: Bool { tool == .arrow || tool == .curvedArrow || tool == .highlighter }
+    /// Линейные элементы (стрелка, линия, маркер) поворачиваются изменением концов отрезка
+    public var isLineLike: Bool { tool == .arrow || tool == .curvedArrow || tool == .line || tool == .highlighter }
     /// Элементы, у которых можно тянуть углы
     public var isRectLike: Bool { tool == .rectangle || tool == .roundedRect || tool == .blur || tool == .spotlight || tool == .ellipse || tool == .magnifier }
-    public var supportsRotation: Bool { tool != .counter && tool != .select && tool != .blur && tool != .spotlight && tool != .magnifier }
+    public var supportsRotation: Bool { tool != .counter && tool != .select && tool != .blur && tool != .spotlight && tool != .magnifier && tool != .pen }
 
     /// Точка вершины дуги изогнутой стрелки (t = 0.5)
     public var curveApex: CGPoint {
@@ -84,6 +87,9 @@ public struct AnnotationItem: Identifiable, Sendable {
             let apex = curveApex
             let mid = CGPoint(x: (startPoint.x + endPoint.x) / 2, y: (startPoint.y + endPoint.y) / 2)
             return CGPoint(x: (mid.x + apex.x) / 2, y: (mid.y + apex.y) / 2)
+        case .pen:
+            let box = boundingBox
+            return CGPoint(x: box.midX, y: box.midY)
         default:
             return CGPoint(x: (startPoint.x + endPoint.x) / 2, y: (startPoint.y + endPoint.y) / 2)
         }
@@ -110,7 +116,7 @@ public struct AnnotationItem: Identifiable, Sendable {
         case .text:
             let s = textSize
             return CGRect(x: startPoint.x - 4, y: startPoint.y - 2, width: s.width + 8, height: s.height + 4)
-        case .arrow, .curvedArrow, .highlighter:
+        case .arrow, .curvedArrow, .line, .highlighter:
             var minX = min(startPoint.x, endPoint.x), maxX = max(startPoint.x, endPoint.x)
             var minY = min(startPoint.y, endPoint.y), maxY = max(startPoint.y, endPoint.y)
             if tool == .curvedArrow {
@@ -121,6 +127,18 @@ public struct AnnotationItem: Identifiable, Sendable {
                 maxY = max(maxY, apex.y)
             }
             return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        case .pen:
+            let source = points.isEmpty ? [startPoint, endPoint] : points
+            var minX = source[0].x, maxX = source[0].x
+            var minY = source[0].y, maxY = source[0].y
+            for p in source.dropFirst() {
+                minX = min(minX, p.x)
+                maxX = max(maxX, p.x)
+                minY = min(minY, p.y)
+                maxY = max(maxY, p.y)
+            }
+            let pad = max(lineWidth / 2, 2) + 3
+            return CGRect(x: minX - pad, y: minY - pad, width: (maxX - minX) + pad * 2, height: (maxY - minY) + pad * 2)
         case .rectangle, .roundedRect, .blur, .spotlight, .ellipse, .magnifier:
             let minX = min(startPoint.x, endPoint.x), minY = min(startPoint.y, endPoint.y)
             let w = abs(startPoint.x - endPoint.x), h = abs(startPoint.y - endPoint.y)
@@ -198,6 +216,20 @@ public struct AnnotationItem: Identifiable, Sendable {
             return distanceToSegment(point) <= lineHalfThickness + tolerance
         }
 
+        if tool == .pen {
+            let source = points.isEmpty ? [startPoint, endPoint] : points
+            let hitThreshold = max(lineWidth / 2, 2) + tolerance
+            if source.count == 1 {
+                return hypot(point.x - source[0].x, point.y - source[0].y) <= hitThreshold
+            }
+            for i in 0..<(source.count - 1) {
+                if distToLine(p: point, a: source[i], b: source[i + 1]) <= hitThreshold {
+                    return true
+                }
+            }
+            return false
+        }
+
         let local = unrotated(point)
         let rect = CGRect(
             x: min(startPoint.x, endPoint.x),
@@ -259,6 +291,6 @@ extension AnnotationItem: Equatable {
         l.color == r.color && l.lineWidth == r.lineWidth && l.text == r.text &&
         l.counterNumber == r.counterNumber && l.fontSize == r.fontSize &&
         l.rotationAngle == r.rotationAngle && l.scaleFactor == r.scaleFactor &&
-        l.curveOffset == r.curveOffset
+        l.curveOffset == r.curveOffset && l.points == r.points
     }
 }

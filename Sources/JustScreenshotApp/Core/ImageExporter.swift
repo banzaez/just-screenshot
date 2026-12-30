@@ -84,6 +84,32 @@ public enum ImageExporter {
         return image.cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
 
+    /// Даунскейл Retina-изображения (2×) до логического размера в поинтах (1×)
+    @MainActor
+    public static func downscaledTo1x(_ image: NSImage) -> NSImage {
+        guard let cg = cgImage(from: image) else { return image }
+        let targetW = max(1, Int(round(image.size.width)))
+        let targetH = max(1, Int(round(image.size.height)))
+        guard cg.width > targetW || cg.height > targetH else { return image }
+
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: targetW,
+            height: targetH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return image
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: targetW, height: targetH))
+        guard let scaledCG = ctx.makeImage() else { return image }
+        return NSImage(cgImage: scaledCG, size: NSSize(width: targetW, height: targetH))
+    }
+
     /// PNG-данные изображения (напрямую через ImageIO / CGImageDestination)
     @MainActor
     public static func pngData(from image: NSImage) -> Data? {

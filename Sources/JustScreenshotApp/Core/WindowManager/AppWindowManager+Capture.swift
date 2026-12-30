@@ -260,6 +260,21 @@ extension AppWindowManager {
     }
 
     /// Повтор захвата предыдущей области экрана (Repeat Last Capture)
+    /// Мгновенный захват всего текущего экрана
+    public func captureFullScreen() {
+        guard !overlayState.isCapturePreparing else { return }
+        overlayState.isCapturePreparing = true
+        Task { [weak self] in
+            defer { self?.overlayState.isCapturePreparing = false }
+            guard let self else { return }
+            guard await ScreenCaptureService.shared.ensurePermission() else { return }
+            guard let screen = ScreenCoordinateSpace.targetScreen(for: NSEvent.mouseLocation) ?? NSScreen.main else { return }
+            self.cancelActiveTimedCapture()
+            let quartzRect = ScreenCoordinateSpace.quartzRect(fromAppKit: screen.frame)
+            await self.captureRectAndShowHUD(rect: quartzRect)
+        }
+    }
+
     public func repeatLastCapture() {
         guard let rect = AppSettings.shared.lastCapturedRect else {
             startAreaCapture()
