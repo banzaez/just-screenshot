@@ -67,7 +67,7 @@ enum AnimatedFrameExtractor {
         plan: Plan,
         options: VideoExportOptions,
         maxDimension: CGFloat,
-        onFrame: (CGImage, Int) throws -> Void
+        onFrame: (CGImage, Int, Double) throws -> Void
     ) async throws -> Int {
         var decodedFrames = 0
         let tracks = try await asset.loadTracks(withMediaType: .video)
@@ -113,21 +113,29 @@ enum AnimatedFrameExtractor {
                     var heldPixelBuffer: CVPixelBuffer?
                     var lastRenderedBuffer: CVPixelBuffer?
                     var lastRenderedCGImage: CGImage?
+                    var pendingFrame: (image: CGImage, delay: Double)?
                     let hasDynamicPerFrameOverlays = options.smartZoom
                         || options.showClicks
                         || options.showTypingHighlight
                         || options.showKeystrokes
 
+                    func flushPendingFrame() throws {
+                        guard let pending = pendingFrame else { return }
+                        pendingFrame = nil
+                        do {
+                            try onFrame(pending.image, decodedFrames, pending.delay)
+                        } catch {
+                            throw ConsumerFrameError(underlying: error)
+                        }
+                    }
+
                     func emitHeldBuffer(_ pixelBuffer: CVPixelBuffer, at sourceTime: Double) throws {
                         if !hasDynamicPerFrameOverlays,
-                           let cachedCG = lastRenderedCGImage,
-                           lastRenderedBuffer === pixelBuffer {
+                           lastRenderedCGImage != nil,
+                           lastRenderedBuffer === pixelBuffer,
+                           pendingFrame != nil {
                             decodedFrames += 1
-                            do {
-                                try onFrame(cachedCG, decodedFrames)
-                            } catch {
-                                throw ConsumerFrameError(underlying: error)
-                            }
+                            pendingFrame!.delay += plan.frameDelay
                             return
                         }
                         try autoreleasepool {
@@ -143,16 +151,13 @@ enum AnimatedFrameExtractor {
                                 maxDimension: maxDimension
                             )
                             guard let cgImage = VideoAnnotationBurnIn.renderCGImage(processed) else { throw VideoExportError.exportFailed("Could not render video frame.") }
+                            try flushPendingFrame()
                             if !hasDynamicPerFrameOverlays {
                                 lastRenderedBuffer = pixelBuffer
                                 lastRenderedCGImage = cgImage
                             }
                             decodedFrames += 1
-                            do {
-                                try onFrame(cgImage, decodedFrames)
-                            } catch {
-                                throw ConsumerFrameError(underlying: error)
-                            }
+                            pendingFrame = (cgImage, plan.frameDelay)
                         }
                     }
 
@@ -197,6 +202,7 @@ enum AnimatedFrameExtractor {
                             try emitHeldBuffer(tailBuffer, at: plan.startTime)
                         }
                     }
+                    try flushPendingFrame()
                 }
             } catch is CancellationError {
                 throw CancellationError()
@@ -267,7 +273,7 @@ enum AnimatedFrameExtractor {
                     )
                     guard let cgImage = VideoAnnotationBurnIn.renderCGImage(processed) else { throw VideoExportError.exportFailed("Could not render video frame.") }
                     decodedFrames += 1
-                    try onFrame(cgImage, decodedFrames)
+                    try onFrame(cgImage, decodedFrames, plan.frameDelay)
                 }
             }
         }

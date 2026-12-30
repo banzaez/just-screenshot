@@ -216,6 +216,9 @@ public final class AnnotationEditorModel {
             copy.startPoint.y += dy
             copy.endPoint.x += dx
             copy.endPoint.y += dy
+            if !copy.points.isEmpty {
+                copy.points = copy.points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+            }
             return copy
         }
     }
@@ -603,7 +606,8 @@ public final class AnnotationEditorModel {
             fontSize: o.fontSize,
             rotationAngle: o.rotationAngle,
             scaleFactor: o.scaleFactor,
-            curveOffset: o.curveOffset
+            curveOffset: o.curveOffset,
+            points: o.points.map { CGPoint(x: $0.x + 24, y: $0.y + 24) }
         )
         appendItem(copy, select: true, focusText: copy.tool == .text)
     }

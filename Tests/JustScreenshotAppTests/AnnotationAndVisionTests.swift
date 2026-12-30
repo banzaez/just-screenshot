@@ -437,4 +437,67 @@ struct AnnotationEditorAndVisionTests {
         model.undo()
         #expect(model.items.first(where: { $0.id == itemA.id })?.lineWidth == 4)
     }
+
+    @Test @MainActor func penAndLineToolsHitTestPersistAndShiftOnCrop() throws {
+        let penStroke = AnnotationItem(
+            tool: .pen,
+            startPoint: CGPoint(x: 20, y: 20),
+            endPoint: CGPoint(x: 80, y: 60),
+            color: .red,
+            lineWidth: 4,
+            points: [CGPoint(x: 20, y: 20), CGPoint(x: 50, y: 20), CGPoint(x: 80, y: 60)]
+        )
+        #expect(penStroke.contains(point: CGPoint(x: 35, y: 21), tolerance: 4))
+        #expect(!penStroke.contains(point: CGPoint(x: 20, y: 60), tolerance: 4))
+
+        let saved = SavedAnnotationItem(from: penStroke)
+        let data = try JSONEncoder().encode(saved)
+        let decoded = try JSONDecoder().decode(SavedAnnotationItem.self, from: data)
+        let restored = try #require(decoded.toAnnotationItem())
+        #expect(restored.tool == .pen)
+        #expect(restored.points == penStroke.points)
+
+        let lineItem = AnnotationItem(
+            tool: .line,
+            startPoint: CGPoint(x: 10, y: 10),
+            endPoint: CGPoint(x: 90, y: 10),
+            color: .blue,
+            lineWidth: 3
+        )
+        #expect(lineItem.isLineLike)
+        #expect(lineItem.contains(point: CGPoint(x: 50, y: 11), tolerance: 4))
+
+        let model = AnnotationEditorModel(capturedItem: CapturedItem(image: makeSolidNSImage(size: NSSize(width: 200, height: 100), color: .white), rect: .zero))
+        model.appendItem(penStroke, select: false)
+        model.selectTool(.crop)
+        model.cropRect = CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+        model.applyCrop()
+        #expect(abs(model.items[0].points[0].x - 0) < 0.5)
+        #expect(abs(model.items[0].points[0].y - 10) < 0.5)
+    }
+
+    @Test @MainActor func downscaledTo1xConvertsRetinaAndPreserves1x() throws {
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+        let ctx = try #require(CGContext(
+            data: nil,
+            width: 200,
+            height: 100,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        let cg = try #require(ctx.makeImage())
+        let retina = NSImage(cgImage: cg, size: NSSize(width: 100, height: 50))
+        let downscaled = ImageExporter.downscaledTo1x(retina)
+        let downCG = try #require(ImageExporter.cgImage(from: downscaled))
+        #expect(downCG.width == 100)
+        #expect(downCG.height == 50)
+
+        let standard = NSImage(cgImage: cg, size: NSSize(width: 200, height: 100))
+        let unchanged = ImageExporter.downscaledTo1x(standard)
+        let unchangedCG = try #require(ImageExporter.cgImage(from: unchanged))
+        #expect(unchangedCG.width == 200)
+        #expect(unchangedCG.height == 100)
+    }
 }

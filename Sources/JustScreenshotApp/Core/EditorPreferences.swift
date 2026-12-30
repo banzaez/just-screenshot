@@ -17,6 +17,7 @@ enum EditorPreferences {
         static let backdropShadowRadius = "editor_pref_backdropShadowRadius"
         static let addShadow = "editor_pref_addShadow"
         static let showWindowFrame = "editor_pref_showWindowFrame"
+        static let exportAt1x = "editor_pref_exportAt1x"
 
         static let videoPlaybackRate = "editor_pref_video_playbackRate"
         static let videoSmartZoomEnabled = "editor_pref_video_smartZoomEnabled"
@@ -107,6 +108,11 @@ enum EditorPreferences {
     static var showWindowFrame: Bool {
         get { UserDefaults.standard.object(forKey: Keys.showWindowFrame) as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: Keys.showWindowFrame) }
+    }
+
+    static var exportAt1x: Bool {
+        get { UserDefaults.standard.object(forKey: Keys.exportAt1x) as? Bool ?? false }
+        set { UserDefaults.standard.set(newValue, forKey: Keys.exportAt1x) }
     }
 
     static var videoPlaybackRate: Float {

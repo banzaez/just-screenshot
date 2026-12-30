@@ -129,6 +129,19 @@ cat <<EOF > "$CONTENTS_DIR/Info.plist"
     <string>RFPVJFpi1khZw92PWqsHMNzPWzpG3xyggJd7ygFN2gk=</string>
     <key>SUEnableAutomaticChecks</key>
     <true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.justscreenshot.app</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>justscreenshot</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 EOF

@@ -405,6 +405,10 @@ public struct HistoryWindowView: View {
         .onAppear {
             store.pruneMissingFiles()
         }
+        .task {
+            await store.enforceRetentionPolicy()
+            totalStorageBytes = await store.calculateTotalStorageBytes()
+        }
         .task(id: "\(store.entries.count)-\(store.entries.first?.date.timeIntervalSinceReferenceDate ?? 0)") {
             totalStorageBytes = await store.calculateTotalStorageBytes()
         }

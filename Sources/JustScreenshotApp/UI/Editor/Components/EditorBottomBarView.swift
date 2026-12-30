@@ -11,6 +11,7 @@ public struct EditorBottomBarView: View {
     @Binding public var addShadow: Bool
     @Binding public var showWindowFrame: Bool
     @Binding public var exportFormat: AppSettings.ExportImageFormat
+    @Binding public var exportAt1x: Bool
     @Binding public var justCopied: Bool
     
     public let onClose: () -> Void
@@ -33,6 +34,7 @@ public struct EditorBottomBarView: View {
         addShadow: Binding<Bool>,
         showWindowFrame: Binding<Bool> = .constant(false),
         exportFormat: Binding<AppSettings.ExportImageFormat> = .constant(.png),
+        exportAt1x: Binding<Bool> = .constant(false),
         justCopied: Binding<Bool> = .constant(false),
         onClose: @escaping () -> Void,
         onDelete: @escaping () -> Void = {},
@@ -48,6 +50,7 @@ public struct EditorBottomBarView: View {
         self._addShadow = addShadow
         self._showWindowFrame = showWindowFrame
         self._exportFormat = exportFormat
+        self._exportAt1x = exportAt1x
         self._justCopied = justCopied
         self.onClose = onClose
         self.onDelete = onDelete
@@ -299,9 +302,30 @@ public struct EditorBottomBarView: View {
                             }
                         }
                     }
+                    Divider()
+                    Section(L("editor.export_scale")) {
+                        Button {
+                            exportAt1x = false
+                        } label: {
+                            if !exportAt1x {
+                                Label("2× (Retina)", systemImage: "checkmark")
+                            } else {
+                                Text("2× (Retina)")
+                            }
+                        }
+                        Button {
+                            exportAt1x = true
+                        } label: {
+                            if exportAt1x {
+                                Label("1× (Standard)", systemImage: "checkmark")
+                            } else {
+                                Text("1× (Standard)")
+                            }
+                        }
+                    }
                 } label: {
                     HStack(spacing: 3) {
-                        Text(exportFormat.displayName)
+                        Text(exportAt1x ? "\(exportFormat.displayName) · 1×" : exportFormat.displayName)
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                             .lineLimit(1)
                             .fixedSize()

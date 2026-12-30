@@ -284,7 +284,16 @@ struct VideoAndAnimatedExportTests {
             let gifSource = try #require(CGImageSourceCreateWithURL(gifURL as CFURL, nil))
             let frames = CGImageSourceGetCount(gifSource)
             let expectedFrames = max(1, Int(ceil((2.0 / Double(rate)) * 15.0)))
-            #expect(abs(frames - expectedFrames) <= 2, "gif rate=\(rate): got \(frames) frames, expected ~\(expectedFrames)")
+            let totalDuration = (0..<frames).reduce(0.0) { sum, idx in
+                let props = CGImageSourceCopyPropertiesAtIndex(gifSource, idx, nil) as? [CFString: Any]
+                let gifProps = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+                let delay = (gifProps?[kCGImagePropertyGIFUnclampedDelayTime] as? Double)
+                    ?? (gifProps?[kCGImagePropertyGIFDelayTime] as? Double)
+                    ?? 0
+                return sum + delay
+            }
+            #expect(frames >= 1 && frames <= expectedFrames, "gif rate=\(rate): got \(frames) frames, expected <= \(expectedFrames)")
+            #expect(abs(totalDuration - expected) < 0.2, "gif rate=\(rate): duration \(totalDuration)s, expected ~\(expected)s")
         }
 
         // Проверяем с двумя аудиодорожками и таймлапс-скоростью rate=8.0

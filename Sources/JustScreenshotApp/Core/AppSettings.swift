@@ -27,6 +27,8 @@ public final class AppSettings {
         static let recordSystemAudio = "settings_record_system_audio"
         static let recordMicrophone = "settings_record_microphone"
         static let recordingFrameRate = "settings_recording_frame_rate"
+        static let historyMaxAgeDays = "settings_historyMaxAgeDays"
+        static let historyMaxStorageGB = "settings_historyMaxStorageGB"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -155,6 +157,34 @@ public final class AppSettings {
         }
     }
 
+    /// Автоматическое удаление старых записей истории (0 = без лимита)
+    public static let supportedHistoryMaxAgeDays: [Int] = [0, 7, 30, 90]
+
+    public var historyMaxAgeDays: Int {
+        didSet {
+            let normalized = Self.supportedHistoryMaxAgeDays.contains(historyMaxAgeDays) ? historyMaxAgeDays : 0
+            if normalized != historyMaxAgeDays {
+                historyMaxAgeDays = normalized
+                return
+            }
+            defaults.set(historyMaxAgeDays, forKey: Keys.historyMaxAgeDays)
+        }
+    }
+
+    /// Лимит объёма истории на диске в ГБ (0 = без лимита)
+    public static let supportedHistoryMaxStorageGB: [Int] = [0, 1, 2, 5]
+
+    public var historyMaxStorageGB: Int {
+        didSet {
+            let normalized = Self.supportedHistoryMaxStorageGB.contains(historyMaxStorageGB) ? historyMaxStorageGB : 0
+            if normalized != historyMaxStorageGB {
+                historyMaxStorageGB = normalized
+                return
+            }
+            defaults.set(historyMaxStorageGB, forKey: Keys.historyMaxStorageGB)
+        }
+    }
+
     public var captureShortcut: ShortcutKey {
         didSet { saveShortcut(captureShortcut, key: Keys.captureShortcut) }
     }
@@ -182,6 +212,10 @@ public final class AppSettings {
         self.recordMicrophone = defaults.object(forKey: Keys.recordMicrophone) as? Bool ?? false
         let storedFPS = defaults.object(forKey: Keys.recordingFrameRate) as? Int ?? 60
         self.recordingFrameRate = Self.supportedRecordingFrameRates.contains(storedFPS) ? storedFPS : 60
+        let storedAge = defaults.object(forKey: Keys.historyMaxAgeDays) as? Int ?? 0
+        self.historyMaxAgeDays = Self.supportedHistoryMaxAgeDays.contains(storedAge) ? storedAge : 0
+        let storedGB = defaults.object(forKey: Keys.historyMaxStorageGB) as? Int ?? 0
+        self.historyMaxStorageGB = Self.supportedHistoryMaxStorageGB.contains(storedGB) ? storedGB : 0
 
         self.captureShortcut = Self.loadShortcut(key: Keys.captureShortcut, defaults: defaults) ?? Self.defaultCaptureShortcut
     }

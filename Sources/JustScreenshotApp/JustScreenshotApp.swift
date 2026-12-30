@@ -1,8 +1,19 @@
 import SwiftUI
 import AppKit
 
+final class JustScreenshotAppDelegate: NSObject, NSApplicationDelegate {
+    func application(_ application: NSApplication, open urls: [URL]) {
+        Task { @MainActor in
+            for url in urls {
+                URLCommandRouter.handle(url)
+            }
+        }
+    }
+}
+
 @main
 struct JustScreenshotApp: App {
+    @NSApplicationDelegateAdaptor(JustScreenshotAppDelegate.self) private var appDelegate
     private var windowManager = AppWindowManager.shared
     private var settings = AppSettings.shared
     private var localization = LocalizationManager.shared
@@ -14,6 +25,7 @@ struct JustScreenshotApp: App {
             try? await Task.sleep(for: .milliseconds(350))
             AppWindowManager.shared.showOnboardingIfNeeded()
             TextRecognizer.warmUp()
+            await HistoryStore.shared.enforceRetentionPolicy()
         }
     }
 

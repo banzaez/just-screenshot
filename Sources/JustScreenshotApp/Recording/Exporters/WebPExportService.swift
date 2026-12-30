@@ -18,7 +18,6 @@ public final class WebPExportService: Sendable {
     ) async throws {
         let asset = AVURLAsset(url: sourceURL)
         let plan = try await AnimatedFrameExtractor.preparePlan(asset: asset, options: options, defaultFPS: 15)
-        let durationMs = max(10, Int(plan.frameDelay * 1000))
 
         try await VideoExportFileHelper.withTemporaryDestination(for: destinationURL) { tempURL in
             let encoder = WebPAnimatedEncoder()
@@ -29,7 +28,7 @@ public final class WebPExportService: Sendable {
                 plan: plan,
                 options: options,
                 maxDimension: 1280
-            ) { cgImage, frameIndex in
+            ) { cgImage, frameIndex, frameDelay in
                 let width = cgImage.width
                 let height = cgImage.height
                 if let expected = initializedSize {
@@ -41,6 +40,7 @@ public final class WebPExportService: Sendable {
                     try encoder.create(config: config, width: width, height: height)
                     initializedSize = (width, height)
                 }
+                let durationMs = max(10, Int((frameDelay * 1000).rounded()))
                 let nsImage = NSImage(cgImage: cgImage, size: NSSize(width: width, height: height))
                 try encoder.addImage(image: nsImage, duration: durationMs)
                 progressHandler(min(0.99, Double(frameIndex) / Double(plan.expectedFrames)))
