@@ -62,11 +62,11 @@ struct CapturePalette: View {
     let action: (Action) -> Void
 
     var body: some View {
-        VStack(spacing: 7) {
-            HStack(spacing: 4) {
+        VStack(spacing: 3) {
+            HStack(spacing: 2) {
                 ForEach(Array(Action.numbered.enumerated()), id: \.element) { index, item in
                     if item == .screen {
-                        Divider().frame(height: 34).padding(.horizontal, 3)
+                        Divider().frame(height: 28).padding(.horizontal, 2)
                     }
                     switch item {
                     case .select(let tool):
@@ -88,7 +88,7 @@ struct CapturePalette: View {
                 }
             }
             Divider()
-            HStack(spacing: 10) {
+            HStack(spacing: 5) {
                 Button { action(.move) } label: {
                     Image(systemName: state.atBottom ? "arrow.up.to.line" : "arrow.down.to.line")
                         .frame(width: 28, height: 22)
@@ -109,12 +109,12 @@ struct CapturePalette: View {
                 .help(L("alert.cancel"))
                 .accessibilityLabel(L("alert.cancel"))
             }
-            .font(.system(size: 12, weight: .medium))
+            .font(.system(size: 11, weight: .medium))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 4)
         }
-        .padding(9)
-        .background(StudioStyle.FloatingPanel(shape: RoundedRectangle(cornerRadius: 19)))
+        .padding(5)
+        .background(StudioStyle.FloatingPanel(shape: RoundedRectangle(cornerRadius: 14)))
         .buttonStyle(.plain)
         .environment(\.colorScheme, .dark)
         .fixedSize()
@@ -123,25 +123,26 @@ struct CapturePalette: View {
     private func tile(_ number: Int, _ icon: String, _ title: String, selected: Bool = false,
                       perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            VStack(spacing: 5) {
+            VStack(spacing: 2) {
                 Image(systemName: icon)
-                    .font(.system(size: 19, weight: .medium))
-                    .frame(height: 23)
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(height: 20)
                     .foregroundStyle(icon == "record.circle" ? Color.red : (selected ? StudioStyle.highlight : Color.primary))
                 Text(title)
                     .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 3)
             }
-            .frame(width: 74, height: 62)
+            .frame(width: 62, height: 46)
             .overlay(alignment: .topTrailing) {
                 Text(String(number))
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(selected ? StudioStyle.highlight : Color.primary.opacity(0.72))
-                    .frame(width: 15, height: 16)
+                    .frame(width: 14, height: 14)
                     .background(StudioStyle.field, in: RoundedRectangle(cornerRadius: 4))
-                    .padding(4)
+                    .padding(2)
                     .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
@@ -160,7 +161,7 @@ private struct PaletteTileStyle: ButtonStyle {
         configuration.label
             .foregroundStyle(selected ? StudioStyle.highlight : .primary)
             .background(selected ? StudioStyle.selection : (hovering ? StudioStyle.field : .clear),
-                        in: RoundedRectangle(cornerRadius: 12))
+                        in: RoundedRectangle(cornerRadius: 9))
             .opacity(configuration.isPressed ? 0.65 : 1)
             .onHover { hovering = $0 }
     }
