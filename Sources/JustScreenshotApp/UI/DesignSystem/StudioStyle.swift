@@ -17,7 +17,19 @@ enum StudioStyle {
     static let inset = adaptive(light: 0xf1f2f7, dark: 0x1d1e25)
     static let highlight = adaptive(light: 0x503bc4, dark: 0xc1baff)
     static let selection = adaptive(light: 0xe6e2ff, dark: 0x403963)
+    static let workspaceBackground = adaptive(light: 0xe8eaf1, dark: 0x15161b)
     static let field = Color.primary.opacity(0.065)
+
+    private static let dotTileImage: Image = {
+        let size = NSSize(width: 18, height: 18)
+        let img = NSImage(size: size, flipped: false) { _ in
+            NSColor.white.setFill()
+            NSBezierPath(ovalIn: NSRect(x: 9, y: 9, width: 1.5, height: 1.5)).fill()
+            return true
+        }
+        img.isTemplate = true
+        return Image(nsImage: img).renderingMode(.template)
+    }()
 
     private static func adaptive(light: Int, dark: Int) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -31,18 +43,12 @@ enum StudioStyle {
     struct Workspace: View {
         @Environment(\.colorSchemeContrast) private var contrast
         var body: some View {
-            adaptive(light: 0xe8eaf1, dark: 0x15161b)
+            workspaceBackground
                 .overlay {
                     if contrast == .standard {
-                        Canvas { context, size in
-                            var dots = Path()
-                            for x in stride(from: CGFloat(9), to: size.width, by: 18) {
-                                for y in stride(from: CGFloat(9), to: size.height, by: 18) {
-                                    dots.addEllipse(in: CGRect(x: x, y: y, width: 1.5, height: 1.5))
-                                }
-                            }
-                            context.fill(dots, with: .color(.primary.opacity(0.11)))
-                        }
+                        dotTileImage
+                            .resizable(resizingMode: .tile)
+                            .foregroundStyle(.primary.opacity(0.11))
                     }
                 }
                 .allowsHitTesting(false)

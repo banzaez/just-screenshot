@@ -169,6 +169,9 @@ public struct CursorTrack: Codable, Sendable {
                 break
             }
             stationaryStartIdx -= 1
+            if time - keyframes[stationaryStartIdx].timestamp >= 2.4 {
+                break
+            }
         }
 
         let currentDist = hypot(currentPoint.x - keyframes[lastIdx].point.x, currentPoint.y - keyframes[lastIdx].point.y)
@@ -317,20 +320,22 @@ public final class CursorTrackRecorder {
         self.isRecording = true
         self.isPaused = false
         
-        // Глобальный мониторинг кликов ЛКМ и ПКМ
+        // Глобальный мониторинг кликов ЛКМ и ПКМ (синхронно читаем координаты и время клика)
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             let isRight = event.type == .rightMouseDown
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.recordPoint(isClick: true, isRightClick: isRight)
             }
         }
         
-        // Сэмплирование позиции курсора (scheduledTimer уже выполняется на main runloop)
-        sampleTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+        // Сэмплирование позиции курсора в режиме .common (не останавливается при меню/трекинге)
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.recordPoint(isClick: false)
             }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        sampleTimer = timer
         
         // Запись нулевой точки
         recordPoint(isClick: false)

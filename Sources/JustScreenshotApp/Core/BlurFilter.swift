@@ -23,11 +23,12 @@ public enum BlurFilter {
         radius: Double? = nil,
         cacheKey: String? = nil
     ) -> CGImage? {
-        if let cacheKey, let cached = cache.object(forKey: cacheKey as NSString) {
+        let blurRadius = radius ?? max(10.0, Double(min(cgImage.width, cgImage.height)) / 70.0)
+        let effectiveKey = cacheKey.map { "\($0)-r\(Int(blurRadius.rounded()))" as NSString }
+        if let effectiveKey, let cached = cache.object(forKey: effectiveKey) {
             return cached
         }
         let input = CIImage(cgImage: cgImage)
-        let blurRadius = radius ?? max(10.0, Double(min(cgImage.width, cgImage.height)) / 70.0)
         guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
         filter.setValue(input.clampedToExtent(), forKey: kCIInputImageKey)
         filter.setValue(blurRadius, forKey: kCIInputRadiusKey)
@@ -35,9 +36,9 @@ public enum BlurFilter {
               let result = context.createCGImage(output, from: input.extent) else {
             return nil
         }
-        if let cacheKey {
+        if let effectiveKey {
             let cost = max(1, result.width * result.height * 4)
-            cache.setObject(result, forKey: cacheKey as NSString, cost: cost)
+            cache.setObject(result, forKey: effectiveKey, cost: cost)
         }
         return result
     }

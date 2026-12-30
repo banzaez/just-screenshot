@@ -11,18 +11,23 @@ extension AppWindowManager {
         }
 
         let id = item.id
-        let model = AnnotationEditorModel(capturedItem: item)
+        let restored = history.loadEditorSource(forID: id)
+        let effectiveItem = restored.map {
+            CapturedItem(id: id, image: $0.image, timestamp: item.timestamp, rect: item.rect)
+        } ?? item
+        let model = AnnotationEditorModel(capturedItem: effectiveItem, restoredState: restored?.state)
         let view = AnnotationEditorWindowView(
             model: model,
             onSave: { [weak self] finalImage in
                 if ImageExporter.saveImageWithDialog(finalImage, defaultName: "Annotated") {
-                    self?.history.updateImage(finalImage, for: id)
-                    model.markSaved()
+                    self?.saveEditorToHistory(finalImage: finalImage, model: model)
                 }
             },
             onSaveToHistory: { [weak self] finalImage in
-                self?.history.updateImage(finalImage, for: id)
-                model.markSaved()
+                self?.saveEditorToHistory(finalImage: finalImage, model: model)
+            },
+            onImageSizeChange: { [weak self] newSize in
+                self?.editors[id]?.window.title = L("editor.title", Int(newSize.width), Int(newSize.height))
             },
             onDelete: { [weak self] in
                 self?.deleteCapturedItem(id: id)
@@ -32,7 +37,7 @@ extension AppWindowManager {
 
         let window = makeEditorWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1140, height: 780),
-            title: L("editor.title", Int(item.image.size.width), Int(item.image.size.height)),
+            title: L("editor.title", Int(model.currentBaseImage.size.width), Int(model.currentBaseImage.size.height)),
             minSize: NSSize(width: 900, height: 560),
             rootView: view,
             resetCascade: editors.isEmpty && videoEditors.isEmpty
@@ -52,12 +57,21 @@ extension AppWindowManager {
         managed.bringToFront()
     }
 
+    private func saveEditorToHistory(finalImage: NSImage, model: AnnotationEditorModel) {
+        history.updateImage(
+            finalImage,
+            for: model.capturedItem.id,
+            sourceImage: model.capturedItem.image,
+            editorState: model.exportEditorState()
+        )
+        model.markSaved()
+    }
+
     func confirmCloseIfNeeded(model: AnnotationEditorModel, window: NSWindow) -> Bool {
         model.flushPendingEdits()
         guard model.hasUnsavedChanges else { return true }
         let finalImage = model.renderFinalImage()
-        self.history.updateImage(finalImage, for: model.capturedItem.id)
-        model.markSaved()
+        saveEditorToHistory(finalImage: finalImage, model: model)
         return true
     }
 

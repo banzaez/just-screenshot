@@ -529,7 +529,13 @@ final class AreaSelectionNSView: NSView {
         isShiftPressed = shiftPressed
         isOptionPressed = optionPressed
 
-        guard mode != .windowOnly, !isDragging else { return }
+        if isDragging {
+            if shiftChanged {
+                syncLayers()
+            }
+            return
+        }
+        guard mode != .windowOnly else { return }
         if shiftChanged {
             if shiftPressed, let loc = currentPoint {
                 hoveredWindow = windowUnderCursor(at: loc)

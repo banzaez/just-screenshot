@@ -150,6 +150,7 @@ public struct PinnedImageView: View {
                             state.isClickThrough = next
                             onToggleClickThrough?(next)
                             if next {
+                                hovering = false
                                 flashToast(L("pin.click_through_hint"), duration: 3.0)
                             }
                         }

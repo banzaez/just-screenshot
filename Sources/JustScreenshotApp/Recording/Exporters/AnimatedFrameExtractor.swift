@@ -246,6 +246,8 @@ enum AnimatedFrameExtractor {
                             annotations: plan.burnIn,
                             frameSize: ci.extent.size
                         )
+                    }
+                    if cachedFallbackBounds == nil && !plan.burnIn.isEmpty {
                         cachedFallbackBounds = VideoAnnotationBurnIn.blurBounds(
                             for: plan.burnIn,
                             frameSize: ci.extent.size

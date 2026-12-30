@@ -300,8 +300,9 @@ extension AppWindowManager {
     }
 
     func processCapturedItem(_ item: CapturedItem) {
-        let pngData = ImageExporter.pngData(from: item.image)
-        if AppSettings.shared.copyToClipboardOnCapture {
+        let shouldCopy = AppSettings.shared.copyToClipboardOnCapture
+        let pngData: Data? = shouldCopy ? ImageExporter.pngData(from: item.image) : nil
+        if shouldCopy {
             if let pngData {
                 ImageExporter.copyToClipboard(pngData: pngData)
             } else {
@@ -309,6 +310,39 @@ extension AppWindowManager {
             }
         }
         history.add(item.image, id: item.id, preencodedPNG: pngData)
+        if AppSettings.shared.autoSaveCaptures,
+           let saveDir = ImageExporter.defaultSaveDirectoryURL(),
+           let cgImage = ImageExporter.cgImage(from: item.image) {
+            let format = AppSettings.shared.defaultExportFormat
+            let existingPNG = (format == .png ? pngData : nil)
+            let captureDate = item.timestamp
+            Task.detached(priority: .utility) {
+                guard let data = existingPNG ?? ImageExporter.encode(cgImage, format: format) else {
+                    AppLogger.export.error("Auto-save encode failed for \(format.displayName, privacy: .public)")
+                    return
+                }
+                let baseName = ImageExporter.formattedFilename(prefix: "Screenshot", format: format, date: captureDate)
+                let ext = format.fileExtension
+                let stem = (baseName as NSString).deletingPathExtension
+                for attempt in 1...999 {
+                    let filename = attempt == 1 ? baseName : "\(stem) (\(attempt)).\(ext)"
+                    let targetURL = saveDir.appendingPathComponent(filename)
+                    do {
+                        try data.write(to: targetURL, options: .withoutOverwriting)
+                        return
+                    } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                        continue
+                    } catch {
+                        let nsError = error as NSError
+                        if nsError.domain == NSPOSIXErrorDomain && nsError.code == Int(EEXIST) {
+                            continue
+                        }
+                        AppLogger.export.error("Auto-save failed to write \(targetURL.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                        return
+                    }
+                }
+            }
+        }
         SoundEffects.playShutter()
         if AppSettings.shared.showQuickAccessHUD {
             showQuickAccessHUD(item: item)

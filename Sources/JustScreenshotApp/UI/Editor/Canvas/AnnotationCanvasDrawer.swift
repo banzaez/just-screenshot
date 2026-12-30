@@ -109,7 +109,9 @@ enum AnnotationCanvasDrawer {
         _ item: AnnotationItem,
         in context: inout GraphicsContext,
         baseImage: NSImage?,
-        blurredImage: NSImage?
+        blurredImage: NSImage?,
+        resolvedBlur: GraphicsContext.ResolvedImage? = nil,
+        blurSize: CGSize = .zero
     ) {
         let rect = AnnotationGeometry.itemRect(item)
         let style = StrokeStyle(lineWidth: item.lineWidth, lineCap: .round, lineJoin: .round)
@@ -146,7 +148,11 @@ enum AnnotationCanvasDrawer {
                 at: c
             )
         case .blur:
-            if let blurred = blurredImage {
+            if let resolvedBlur, blurSize.width > 0, blurSize.height > 0 {
+                var clipped = context
+                clipped.clip(to: Path(rect))
+                clipped.draw(resolvedBlur, in: CGRect(origin: .zero, size: blurSize))
+            } else if let blurred = blurredImage {
                 var clipped = context
                 clipped.clip(to: Path(rect))
                 clipped.draw(Image(nsImage: blurred), in: CGRect(origin: .zero, size: blurred.size))

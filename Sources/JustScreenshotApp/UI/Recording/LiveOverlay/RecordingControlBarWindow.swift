@@ -4,6 +4,7 @@ import SwiftUI
 /// Плавающее окно с контроллером записи (настройки, запуск, таймер, пауза, стоп, отмена)
 public final class RecordingControlBarWindow: NSWindow {
     private var isRecordingMode = false
+    private var resizeTask: Task<Void, Never>?
 
     public init(
         initialPosition: CGPoint,
@@ -18,7 +19,7 @@ public final class RecordingControlBarWindow: NSWindow {
     ) {
         let isRec = windowManager.isRecording
         self.isRecordingMode = isRec
-        let initialSize = isRec ? CGSize(width: 340, height: 52) : CGSize(width: 560, height: 52)
+        let initialSize = isRec ? CGSize(width: 340, height: 52) : CGSize(width: 640, height: 52)
         let rect = NSRect(
             x: initialPosition.x - initialSize.width / 2,
             y: initialPosition.y - initialSize.height / 2,
@@ -51,7 +52,10 @@ public final class RecordingControlBarWindow: NSWindow {
             onToggleDimming: onToggleDimming,
             onPauseResume: onPauseResume,
             onStop: onStop,
-            onCancel: onCancel
+            onCancel: onCancel,
+            onLayoutChange: { [weak self] in
+                self?.scheduleResizeToFit()
+            }
         )
 
         let hosting = NSHostingView(rootView: barView)
@@ -62,9 +66,15 @@ public final class RecordingControlBarWindow: NSWindow {
     public func updateForRecordingMode() {
         guard !isRecordingMode else { return }
         isRecordingMode = true
-        Task { @MainActor [weak self] in
-            // Даем SwiftUI один цикл для переключения дерева на activeRecordingBar
-            self?.resizeToFitContent(center: nil, animated: true)
+        scheduleResizeToFit()
+    }
+
+    private func scheduleResizeToFit() {
+        resizeTask?.cancel()
+        resizeTask = Task { @MainActor [weak self] in
+            await Task.yield()
+            guard !Task.isCancelled, let self else { return }
+            self.resizeToFitContent(center: nil, animated: true)
         }
     }
 
@@ -76,7 +86,7 @@ public final class RecordingControlBarWindow: NSWindow {
 
     private func resizeToFitContent(center: NSPoint?, animated: Bool) {
         contentView?.layoutSubtreeIfNeeded()
-        let fitting = contentView?.fittingSize ?? CGSize(width: isRecordingMode ? 340 : 560, height: 52)
+        let fitting = contentView?.fittingSize ?? CGSize(width: isRecordingMode ? 340 : 640, height: 52)
         let fallbackWidth: CGFloat = isRecordingMode ? 320 : 500
         let rawWidth = fitting.width > 0 ? ceil(fitting.width) : fallbackWidth
         let rawHeight = max(52, fitting.height > 0 ? ceil(fitting.height) : 52)
@@ -86,6 +96,10 @@ public final class RecordingControlBarWindow: NSWindow {
             ?? ScreenCoordinateSpace.targetScreen(for: frame)?.visibleFrame
         let clampedWidth = visibleFrame.map { min(rawWidth, max(280, $0.width - 24)) } ?? rawWidth
         let newSize = CGSize(width: clampedWidth, height: rawHeight)
+
+        if center == nil && abs(newSize.width - frame.size.width) < 1 && abs(newSize.height - frame.size.height) < 1 {
+            return
+        }
 
         var originX = targetCenter.x - newSize.width / 2
         var originY = targetCenter.y - newSize.height / 2

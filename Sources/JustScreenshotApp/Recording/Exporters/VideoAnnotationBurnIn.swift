@@ -424,29 +424,8 @@ enum VideoAnnotationBurnIn {
             focus = state.focus
             zoom = state.zoom
         } else {
-            // Запасной плавный зум на центр первой аннотации или центр экрана (безопасен и для клипов < 0.5с)
-            let fallbackFocus: CGPoint
-            if let first = options.annotations.first {
-                fallbackFocus = CGPoint(x: first.rect.midX, y: first.rect.midY)
-            } else {
-                fallbackFocus = CGPoint(x: 0.5, y: 0.5)
-            }
-            focus = fallbackFocus
-
-            let safeDuration = max(0.05, compositionDuration)
-            let ramp = min(0.5, safeDuration * 0.25)
-            let maxZoom = CGFloat(options.smartZoomScale.rawValue)
-            if compositionTime < ramp {
-                let p = CGFloat(max(0, compositionTime) / ramp)
-                let smooth = p * p * (3 - 2 * p)
-                zoom = 1.0 + (maxZoom - 1.0) * smooth
-            } else if compositionTime > safeDuration - ramp {
-                let p = CGFloat(max(0, safeDuration - compositionTime) / ramp)
-                let smooth = p * p * (3 - 2 * p)
-                zoom = 1.0 + (maxZoom - 1.0) * smooth
-            } else {
-                zoom = maxZoom
-            }
+            // Без трека курсора не приближаемся на области размытия (`.blur`) — оставляем кадр без зума, как в превью
+            return image
         }
 
         guard zoom > 1.001 else { return image }

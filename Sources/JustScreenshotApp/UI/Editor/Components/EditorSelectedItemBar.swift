@@ -6,7 +6,9 @@ public struct EditorSelectedItemBar: View {
     public let item: AnnotationItem?
     public let activeTool: AnnotationTool
     public let isCropping: Bool
+    public let canResetCrop: Bool
     public let onApplyCrop: () -> Void
+    public let onCancelCrop: () -> Void
     public let onResetCrop: () -> Void
     public let focusTextField: Bool
     public let onTextChange: (String) -> Void
@@ -27,7 +29,9 @@ public struct EditorSelectedItemBar: View {
         item: AnnotationItem?,
         activeTool: AnnotationTool = .select,
         isCropping: Bool = false,
+        canResetCrop: Bool = false,
         onApplyCrop: @escaping () -> Void = {},
+        onCancelCrop: @escaping () -> Void = {},
         onResetCrop: @escaping () -> Void = {},
         focusTextField: Bool = false,
         onTextChange: @escaping (String) -> Void,
@@ -45,7 +49,9 @@ public struct EditorSelectedItemBar: View {
         self.item = item
         self.activeTool = activeTool
         self.isCropping = isCropping
+        self.canResetCrop = canResetCrop
         self.onApplyCrop = onApplyCrop
+        self.onCancelCrop = onCancelCrop
         self.onResetCrop = onResetCrop
         self.focusTextField = focusTextField
         self.onTextChange = onTextChange
@@ -89,11 +95,11 @@ public struct EditorSelectedItemBar: View {
                     .keyboardShortcut(.return, modifiers: [])
                     
                     Button {
-                        onResetCrop()
+                        onCancelCrop()
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "xmark")
-                            Text(L("editor.crop_reset"))
+                            Text(L("alert.cancel"))
                         }
                         .font(.system(size: 12))
                         .padding(.horizontal, 8)
@@ -102,6 +108,22 @@ public struct EditorSelectedItemBar: View {
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.escape, modifiers: [])
+
+                    if canResetCrop {
+                        Button {
+                            onResetCrop()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "arrow.counterclockwise")
+                                Text(L("editor.crop_reset"))
+                            }
+                            .font(.system(size: 12))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.secondary.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 4)

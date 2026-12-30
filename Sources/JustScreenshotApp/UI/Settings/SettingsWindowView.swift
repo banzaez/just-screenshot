@@ -10,7 +10,6 @@ public struct SettingsWindowView: View {
     enum SettingsTab: String, CaseIterable, Identifiable {
         case general
         case hotkeys
-        case recording
 
         var id: String { rawValue }
 
@@ -19,7 +18,6 @@ public struct SettingsWindowView: View {
             switch self {
             case .general: return L("settings.tab.general")
             case .hotkeys: return L("settings.tab.hotkeys")
-            case .recording: return L("settings.tab.recording")
             }
         }
 
@@ -27,7 +25,6 @@ public struct SettingsWindowView: View {
             switch self {
             case .general: return "gearshape.fill"
             case .hotkeys: return "command"
-            case .recording: return "record.circle.fill"
             }
         }
     }
@@ -50,8 +47,6 @@ public struct SettingsWindowView: View {
                             GeneralSettingsTab()
                         case .hotkeys:
                             HotkeysSettingsTab()
-                        case .recording:
-                            RecordingSettingsTab()
                         }
                     }
                     .padding(24)

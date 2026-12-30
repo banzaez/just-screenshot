@@ -7,8 +7,6 @@ import CoreImage
 public final class VideoExportService: Sendable {
     public static let shared = VideoExportService()
 
-    public typealias ExportOptions = VideoExportOptions
-
     private init() {}
 
     public func exportVideo(
@@ -55,31 +53,30 @@ public final class VideoExportService: Sendable {
         let shouldIncludeAudio = rate >= 0.5 && rate <= 2.0
         let audioTracks = shouldIncludeAudio ? try await asset.loadTracks(withMediaType: .audio) : []
         for audioTrack in audioTracks {
+            let audioTimeRange = try? await audioTrack.load(.timeRange)
+            let audioEnd = audioTimeRange.map { CMTimeRangeGetEnd($0).seconds } ?? endTime
+            guard audioEnd > startTime else { continue }
             guard let compAudioTrack = composition.addMutableTrack(
                 withMediaType: .audio,
                 preferredTrackID: kCMPersistentTrackID_Invalid
             ) else { continue }
-            let audioTimeRange = try? await audioTrack.load(.timeRange)
-            let audioEnd = audioTimeRange.map { CMTimeRangeGetEnd($0).seconds } ?? endTime
-            if audioEnd > startTime {
-                let validAudioDuration = min(endTime, audioEnd) - startTime
-                let audioTrimRange = CMTimeRange(
-                    start: CMTime(seconds: startTime, preferredTimescale: 600),
-                    duration: CMTime(seconds: validAudioDuration, preferredTimescale: 600)
-                )
-                do {
-                    try compAudioTrack.insertTimeRange(audioTrimRange, of: audioTrack, at: .zero)
-                    if rate != 1.0 {
-                        let scaledAudioDuration = CMTime(seconds: validAudioDuration / rate, preferredTimescale: 600)
-                        compAudioTrack.scaleTimeRange(
-                            CMTimeRange(start: .zero, duration: audioTrimRange.duration),
-                            toDuration: scaledAudioDuration
-                        )
-                    }
-                } catch {
-                    AppLogger.export.error("Failed to insert audio track during video export: \(error.localizedDescription, privacy: .public)")
-                    composition.removeTrack(compAudioTrack)
+            let validAudioDuration = min(endTime, audioEnd) - startTime
+            let audioTrimRange = CMTimeRange(
+                start: CMTime(seconds: startTime, preferredTimescale: 600),
+                duration: CMTime(seconds: validAudioDuration, preferredTimescale: 600)
+            )
+            do {
+                try compAudioTrack.insertTimeRange(audioTrimRange, of: audioTrack, at: .zero)
+                if rate != 1.0 {
+                    let scaledAudioDuration = CMTime(seconds: validAudioDuration / rate, preferredTimescale: 600)
+                    compAudioTrack.scaleTimeRange(
+                        CMTimeRange(start: .zero, duration: audioTrimRange.duration),
+                        toDuration: scaledAudioDuration
+                    )
                 }
+            } catch {
+                AppLogger.export.error("Failed to insert audio track during video export: \(error.localizedDescription, privacy: .public)")
+                composition.removeTrack(compAudioTrack)
             }
         }
 
@@ -96,6 +93,7 @@ public final class VideoExportService: Sendable {
 
         let naturalSize = try await videoTrack.load(.naturalSize)
         let preferredTransform = try await videoTrack.load(.preferredTransform)
+        compVideoTrack.preferredTransform = preferredTransform
         let nominalFPS = try await videoTrack.load(.nominalFrameRate)
         let displaySize = VideoAnnotationBurnIn.displaySize(
             naturalSize: naturalSize,

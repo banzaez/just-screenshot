@@ -213,7 +213,10 @@ public final class ScreenCaptureService {
         )
         let displayBounds = CGRect(origin: .zero, size: display.frame.size)
         let clamped = rawLocalRect.intersection(displayBounds)
-        let localRect = (!clamped.isNull && clamped.width > 0.5 && clamped.height > 0.5) ? clamped : rawLocalRect
+        guard !clamped.isNull, clamped.width > 0.5, clamped.height > 0.5 else {
+            throw ScreenCaptureError.displayNotFound
+        }
+        let localRect = clamped
 
         let targetWidth = max(1, Int(round(localRect.width * displayScale)))
         let targetHeight = max(1, Int(round(localRect.height * displayScale)))
@@ -235,8 +238,8 @@ public final class ScreenCaptureService {
         frameSize: CGSize,
         scale: CGFloat
     ) async throws -> CGImage {
-        let content = try await shareableContent(excludeDesktopWindows: true, onScreenWindowsOnly: true)
-        guard let display = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first else {
+        let content = try await shareableContent(excludeDesktopWindows: true, onScreenWindowsOnly: true, bypassCache: true)
+        guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw ScreenCaptureError.displayNotFound
         }
 

@@ -96,6 +96,7 @@ public enum RecordingPhase: Equatable, Sendable {
 /// Состояние сессии и оверлейных окон видеозаписи
 @MainActor
 final class RecordingSessionState {
+    var sessionToken = UUID()
     var frameWindow: RecordingFrameWindow?
     var barWindow: RecordingControlBarWindow?
     var countdownWindow: CountdownOverlayWindow?

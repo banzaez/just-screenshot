@@ -276,4 +276,165 @@ struct AnnotationEditorAndVisionTests {
         #expect(abs(large.boundingBox.midX - 50) < 0.01)
         #expect(abs(large.boundingBox.midY - 50) < 0.01)
     }
+
+    @Test @MainActor func testRestoredEditorStateDoesNotOverwritePreferences() {
+        let origShowBackdrop = EditorPreferences.showBackdrop
+        let origPreset = EditorPreferences.backdropPreset
+        let origPadding = EditorPreferences.backdropPadding
+        let origCorner = EditorPreferences.backdropCornerRadius
+        let origShadowRadius = EditorPreferences.backdropShadowRadius
+        let origAddShadow = EditorPreferences.addShadow
+        let origWindowFrame = EditorPreferences.showWindowFrame
+        defer {
+            EditorPreferences.showBackdrop = origShowBackdrop
+            EditorPreferences.backdropPreset = origPreset
+            EditorPreferences.backdropPadding = origPadding
+            EditorPreferences.backdropCornerRadius = origCorner
+            EditorPreferences.backdropShadowRadius = origShadowRadius
+            EditorPreferences.addShadow = origAddShadow
+            EditorPreferences.showWindowFrame = origWindowFrame
+        }
+
+        EditorPreferences.showBackdrop = true
+        EditorPreferences.backdropPreset = .aurora
+        EditorPreferences.backdropPadding = 48
+        EditorPreferences.backdropCornerRadius = 12
+        EditorPreferences.backdropShadowRadius = 24
+        EditorPreferences.addShadow = true
+        EditorPreferences.showWindowFrame = false
+
+        let restoredState = AnnotationEditorState(
+            items: [],
+            nextCounterNumber: 1,
+            showBackdrop: false,
+            backdropPresetKey: BackdropPreset.sunset.storageKey,
+            backdropPadding: 10,
+            backdropCornerRadius: 4,
+            backdropShadowRadius: 6,
+            addShadow: false,
+            showWindowFrame: true,
+            sourcePointSize: CGSize(width: 80, height: 60)
+        )
+        let image = makeSolidNSImage(size: CGSize(width: 80, height: 60), color: .white)
+        let model = AnnotationEditorModel(
+            capturedItem: CapturedItem(image: image, rect: .zero),
+            restoredState: restoredState
+        )
+        model.finishInitialLoading()
+        model.flushPendingEdits()
+
+        #expect(EditorPreferences.showBackdrop == true)
+        #expect(EditorPreferences.backdropPreset == .aurora)
+        #expect(EditorPreferences.backdropPadding == 48)
+        #expect(EditorPreferences.backdropCornerRadius == 12)
+        #expect(EditorPreferences.backdropShadowRadius == 24)
+        #expect(EditorPreferences.addShadow == true)
+        #expect(EditorPreferences.showWindowFrame == false)
+    }
+
+    @Test @MainActor func testLiveCropReeditExpandAndCancel() {
+        let originalSize = CGSize(width: 200, height: 100)
+        let original = makeSolidNSImage(size: originalSize, color: .white, scale: 2.0)
+        let model = AnnotationEditorModel(capturedItem: CapturedItem(image: original, rect: .zero))
+        model.finishInitialLoading()
+        model.appendItem(AnnotationItem(tool: .arrow, startPoint: CGPoint(x: 60, y: 30), endPoint: CGPoint(x: 120, y: 70)))
+
+        // Первый кроп: (0.25, 0.2, 0.5, 0.6) -> offset (50, 20), size (100, 60)
+        model.selectTool(.crop)
+        #expect(model.cropRect == CGRect(x: 0, y: 0, width: 1, height: 1))
+        model.cropRect = CGRect(x: 0.25, y: 0.2, width: 0.5, height: 0.6)
+        model.applyCrop()
+        #expect(model.isCropped)
+        #expect(abs(model.currentBaseImage.size.width - 100) < 0.5)
+        #expect(abs(model.currentBaseImage.size.height - 60) < 0.5)
+        #expect(abs(model.items[0].startPoint.x - 10) < 0.5)
+        #expect(abs(model.items[0].startPoint.y - 10) < 0.5)
+        model.markSaved()
+
+        // Повторный вход в Crop показывает текущую применённую рамку
+        model.selectTool(.crop)
+        #expect(model.cropRect == model.appliedCropRect)
+
+        // Отмена не меняет текущий кроп и не помечает документ изменённым
+        model.cropRect = CGRect(x: 0.05, y: 0.05, width: 0.9, height: 0.9)
+        model.cancelCrop()
+        #expect(model.selectedTool == .select)
+        #expect(!model.hasUnsavedChanges)
+        #expect(abs(model.currentBaseImage.size.width - 100) < 0.5)
+        #expect(abs(model.appliedCropRect.origin.x - 0.25) < 0.001)
+
+        // Расширение кропа наружу напрямую от оригинала: (0.1, 0.1, 0.8, 0.8) -> offset (20, 10), size (160, 80)
+        model.selectTool(.crop)
+        model.cropRect = CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)
+        model.applyCrop()
+        #expect(model.isCropped)
+        #expect(abs(model.currentBaseImage.size.width - 160) < 0.5)
+        #expect(abs(model.currentBaseImage.size.height - 80) < 0.5)
+        #expect(abs(model.items[0].startPoint.x - 40) < 0.5)
+        #expect(abs(model.items[0].startPoint.y - 20) < 0.5)
+
+        // Растягивание рамки на весь кадр сбрасывает кроп к оригиналу
+        model.selectTool(.crop)
+        model.cropRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+        model.applyCrop()
+        #expect(!model.isCropped)
+        #expect(abs(model.currentBaseImage.size.width - originalSize.width) < 0.5)
+        #expect(abs(model.currentBaseImage.size.height - originalSize.height) < 0.5)
+        #expect(abs(model.items[0].startPoint.x - 60) < 0.5)
+        #expect(abs(model.items[0].startPoint.y - 30) < 0.5)
+    }
+
+    @Test @MainActor func blurFilterCacheRespectsRadiusAndEditorRevisionIsMonotonic() throws {
+        let img = makeSolidNSImage(size: NSSize(width: 64, height: 64), color: .systemRed)
+        let cg = try #require(ImageExporter.cgImage(from: img))
+        let key = "test-blur-\(UUID().uuidString)"
+        let r2 = try #require(BlurFilter.makeBlurredCGImage(from: cg, radius: 2, cacheKey: key))
+        let r20 = try #require(BlurFilter.makeBlurredCGImage(from: cg, radius: 20, cacheKey: key))
+        #expect(r2 !== r20)
+
+        let model = AnnotationEditorModel(capturedItem: CapturedItem(image: makeSolidNSImage(size: NSSize(width: 200, height: 100), color: .systemBlue), rect: .zero))
+        model.selectTool(.crop)
+        model.cropRect = CGRect(x: 0.0, y: 0.0, width: 0.5, height: 0.5)
+        model.applyCrop()
+        let revAfterFirstCrop = model.imageRevision
+
+        model.undo()
+        let revAfterUndo = model.imageRevision
+        #expect(revAfterUndo > revAfterFirstCrop)
+
+        model.selectTool(.crop)
+        model.cropRect = CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5)
+        model.applyCrop()
+        #expect(model.imageRevision > revAfterUndo)
+    }
+
+    @Test @MainActor func overlappingLiveUpdateAndDragPreserveUndoHistory() {
+        let model = AnnotationEditorModel(capturedItem: CapturedItem(image: makeSolidNSImage(size: NSSize(width: 200, height: 100), color: .white), rect: .zero))
+        let itemA = AnnotationItem(tool: .rectangle, startPoint: CGPoint(x: 10, y: 10), endPoint: CGPoint(x: 50, y: 50))
+        let itemB = AnnotationItem(tool: .ellipse, startPoint: CGPoint(x: 80, y: 10), endPoint: CGPoint(x: 120, y: 50))
+        model.commitItemsMutation { list in
+            list.append(itemA)
+            list.append(itemB)
+        }
+
+        // Live edit on item A (debounce task pending)
+        model.selectItem(id: itemA.id)
+        model.liveUpdateSelected { $0.lineWidth = 8 }
+
+        // Immediately switch to item B and drag it before debounce fires
+        model.selectItem(id: itemB.id)
+        model.beginGestureEdit()
+        if let idx = model.items.firstIndex(where: { $0.id == itemB.id }) {
+            model.items[idx].startPoint = CGPoint(x: 100, y: 20)
+        }
+        model.endGestureEdit()
+
+        // Undo reverts item B drag first, then item A lineWidth
+        model.undo()
+        #expect(model.items.first(where: { $0.id == itemB.id })?.startPoint == CGPoint(x: 80, y: 10))
+        #expect(model.items.first(where: { $0.id == itemA.id })?.lineWidth == 8)
+
+        model.undo()
+        #expect(model.items.first(where: { $0.id == itemA.id })?.lineWidth == 4)
+    }
 }

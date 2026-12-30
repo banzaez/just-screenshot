@@ -6,6 +6,10 @@ import Carbon
 enum KeystrokeFormatter {
     private static var previousModifiers: NSEvent.ModifierFlags = []
 
+    static func resetModifiers() {
+        previousModifiers = []
+    }
+
     static func format(event: NSEvent) -> String? {
         let flags = event.modifierFlags.intersection([.control, .option, .shift, .command])
         var symbols: [String] = []

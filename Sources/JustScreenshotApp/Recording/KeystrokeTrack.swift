@@ -203,6 +203,7 @@ public final class KeystrokeTrackRecorder {
         self.events = []
         self.isRecording = true
         self.isPaused = false
+        KeystrokeFormatter.resetModifiers()
 
         globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
             MainActor.assumeIsolated {
@@ -222,6 +223,7 @@ public final class KeystrokeTrackRecorder {
         guard isRecording, !isPaused else { return }
         isPaused = true
         pauseStartUptime = ProcessInfo.processInfo.systemUptime
+        KeystrokeFormatter.resetModifiers()
     }
 
     public func resume() {
@@ -231,6 +233,7 @@ public final class KeystrokeTrackRecorder {
             pauseStartUptime = nil
         }
         isPaused = false
+        KeystrokeFormatter.resetModifiers()
     }
 
     @discardableResult
@@ -250,12 +253,16 @@ public final class KeystrokeTrackRecorder {
         let track = KeystrokeTrack(events: events)
         events = []
         startUptime = nil
+        KeystrokeFormatter.resetModifiers()
         return track
     }
 
     private func record(event: NSEvent) {
         guard isRecording, !isPaused, let startUptime else { return }
-        guard !IsSecureEventInputEnabled() else { return }
+        guard !IsSecureEventInputEnabled() else {
+            KeystrokeFormatter.resetModifiers()
+            return
+        }
         guard let text = KeystrokeFormatter.format(event: event) else { return }
 
         let rawElapsed = max(0, ProcessInfo.processInfo.systemUptime - startUptime - totalPausedDuration)

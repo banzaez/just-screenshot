@@ -6,6 +6,7 @@ import Quartz
 /// Фильтр элементов истории
 public enum HistoryFilter: String, CaseIterable, Identifiable {
     case all
+    case favorites
     case photos
     case videos
 
@@ -15,6 +16,7 @@ public enum HistoryFilter: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .all: return L("history.filter.all")
+        case .favorites: return L("history.filter.favorites")
         case .photos: return L("history.filter.photos")
         case .videos: return L("history.filter.videos")
         }
@@ -23,6 +25,7 @@ public enum HistoryFilter: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .all: return "square.grid.2x2"
+        case .favorites: return "star.fill"
         case .photos: return "camera.viewfinder"
         case .videos: return "video.fill"
         }
@@ -49,6 +52,7 @@ public struct HistoryWindowView: View {
     @State private var undoHideTask: Task<Void, Never>?
     @State private var showCopiedToast = false
     @State private var copiedToastTask: Task<Void, Never>?
+    @State private var totalStorageBytes: Int64 = 0
     @FocusState private var isSearchFocused: Bool
     @Namespace private var filterNamespace
 
@@ -78,7 +82,8 @@ public struct HistoryWindowView: View {
         self.onCopy = onCopy
     }
 
-    private func entriesSummary() -> (all: Int, photos: Int, videos: Int, visible: [HistoryEntry]) {
+    private func entriesSummary() -> (all: Int, favorites: Int, photos: Int, videos: Int, visible: [HistoryEntry]) {
+        var favorites = 0
         var photos = 0
         var videos = 0
         var visible: [HistoryEntry] = []
@@ -87,6 +92,7 @@ public struct HistoryWindowView: View {
         let dateFormatter = Self.sharedDateFormatter(for: LocalizationManager.shared.currentLanguage.locale)
 
         for entry in store.entries {
+            if entry.isFavorite { favorites += 1 }
             switch entry.kind {
             case .image: photos += 1
             case .video: videos += 1
@@ -94,6 +100,7 @@ public struct HistoryWindowView: View {
 
             let matchesFilter: Bool = switch selectedFilter {
             case .all: true
+            case .favorites: entry.isFavorite
             case .photos: entry.kind == .image
             case .videos: entry.kind == .video
             }
@@ -105,10 +112,12 @@ public struct HistoryWindowView: View {
                 visible.append(entry)
             }
         }
-        return (store.entries.count, photos, videos, visible)
+        return (store.entries.count, favorites, photos, videos, visible)
     }
 
     private func matchesQuery(_ entry: HistoryEntry, query: String, dateFormatter: DateFormatter) -> Bool {
+        if let ocr = entry.ocrText?.lowercased(), ocr.contains(query) { return true }
+
         let filename = store.fileURL(for: entry).lastPathComponent.lowercased()
         if filename.contains(query) { return true }
 
@@ -133,6 +142,7 @@ public struct HistoryWindowView: View {
 
     private func groupByDate(_ entries: [HistoryEntry]) -> [DateSection] {
         let calendar = Calendar.current
+        let now = Date()
         var today: [HistoryEntry] = []
         var yesterday: [HistoryEntry] = []
         var thisWeek: [HistoryEntry] = []
@@ -143,7 +153,7 @@ public struct HistoryWindowView: View {
                 today.append(entry)
             } else if calendar.isDateInYesterday(entry.date) {
                 yesterday.append(entry)
-            } else if calendar.isDate(entry.date, equalTo: Date(), toGranularity: .weekOfYear) {
+            } else if calendar.isDate(entry.date, equalTo: now, toGranularity: .weekOfYear) {
                 thisWeek.append(entry)
             } else {
                 earlier.append(entry)
@@ -180,13 +190,12 @@ public struct HistoryWindowView: View {
         let ids = Set(selectedEntryIDs.isEmpty ? (selectedEntryID.map { [$0] } ?? []) : Array(selectedEntryIDs))
         guard !ids.isEmpty else { return }
         let entriesToDelete = visible.filter { ids.contains($0.id) }
-        if !entriesToDelete.isEmpty {
-            scheduleUndoableDelete(entriesToDelete)
-        } else {
-            for id in ids {
-                store.delete(id: id)
-            }
+        guard !entriesToDelete.isEmpty else {
+            selectedEntryID = nil
+            selectedEntryIDs.removeAll()
+            return
         }
+        scheduleUndoableDelete(entriesToDelete)
         selectedEntryID = nil
         selectedEntryIDs.removeAll()
     }
@@ -227,7 +236,13 @@ public struct HistoryWindowView: View {
             GlassWindowBackground(showSpecularRim: false)
 
             VStack(spacing: 0) {
-                headerBar(allCount: summary.all, photosCount: summary.photos, videosCount: summary.videos)
+                headerBar(
+                    allCount: summary.all,
+                    favoritesCount: summary.favorites,
+                    photosCount: summary.photos,
+                    videosCount: summary.videos,
+                    visible: summary.visible
+                )
 
                 GlassDivider(isHeaderSeparator: true)
 
@@ -252,6 +267,7 @@ public struct HistoryWindowView: View {
                                                 onEdit: { onEdit(entry) },
                                                 onPin: { onPin(entry) },
                                                 onCopy: { onCopy(entry) },
+                                                onToggleFavorite: { store.toggleFavorite(id: entry.id) },
                                                 onDelete: { scheduleUndoableDelete(entry) }
                                             )
                                         }
@@ -322,14 +338,6 @@ public struct HistoryWindowView: View {
                 Button("") { isSearchFocused = true }
                     .keyboardShortcut("f", modifiers: [.command])
                 Button("") {
-                    guard !isSearchFocused else { return }
-                    selectedEntryIDs = Set(summary.visible.map(\.id))
-                    if selectedEntryID == nil {
-                        selectedEntryID = summary.visible.first?.id
-                    }
-                }
-                .keyboardShortcut("a", modifiers: [.command])
-                Button("") {
                     if !searchText.isEmpty {
                         searchText = ""
                         isSearchFocused = false
@@ -341,62 +349,64 @@ public struct HistoryWindowView: View {
                     }
                 }
                 .keyboardShortcut(.escape, modifiers: [])
-                Button("") {
-                    guard !isSearchFocused,
-                          let id = selectedEntryID,
-                          let entry = summary.visible.first(where: { $0.id == id }) else { return }
-                    onCopy(entry)
-                    triggerCopiedToast()
+                if !isSearchFocused {
+                    Button("") {
+                        selectedEntryIDs = Set(summary.visible.map(\.id))
+                        if selectedEntryID == nil {
+                            selectedEntryID = summary.visible.first?.id
+                        }
+                    }
+                    .keyboardShortcut("a", modifiers: [.command])
+                    Button("") {
+                        guard let id = selectedEntryID,
+                              let entry = summary.visible.first(where: { $0.id == id }) else { return }
+                        onCopy(entry)
+                        triggerCopiedToast()
+                    }
+                    .keyboardShortcut("c", modifiers: [.command])
+                    Button("") { moveSelection(by: -1, in: summary.visible) }
+                        .keyboardShortcut(.leftArrow, modifiers: [])
+                    Button("") { moveSelection(by: 1, in: summary.visible) }
+                        .keyboardShortcut(.rightArrow, modifiers: [])
+                    Button("") { moveSelection(by: -3, in: summary.visible) }
+                        .keyboardShortcut(.upArrow, modifiers: [])
+                    Button("") { moveSelection(by: 3, in: summary.visible) }
+                        .keyboardShortcut(.downArrow, modifiers: [])
+                    Button("") { deleteSelectedEntries(in: summary.visible) }
+                        .keyboardShortcut(.delete, modifiers: [])
+                    Button("") {
+                        guard let id = selectedEntryID,
+                              let entry = summary.visible.first(where: { $0.id == id }),
+                              let url = store.existingFileURL(for: entry) else { return }
+                        HistoryQuickLookCoordinator.shared.preview(url: url)
+                    }
+                    .keyboardShortcut(.space, modifiers: [])
+                    Button("") {
+                        guard let id = selectedEntryID,
+                              let entry = summary.visible.first(where: { $0.id == id }) else { return }
+                        onEdit(entry)
+                    }
+                    .keyboardShortcut(.return, modifiers: [])
                 }
-                .keyboardShortcut("c", modifiers: [.command])
-                Button("") {
-                    guard !isSearchFocused else { return }
-                    moveSelection(by: -1, in: summary.visible)
-                }
-                .keyboardShortcut(.leftArrow, modifiers: [])
-                Button("") {
-                    guard !isSearchFocused else { return }
-                    moveSelection(by: 1, in: summary.visible)
-                }
-                .keyboardShortcut(.rightArrow, modifiers: [])
-                Button("") {
-                    guard !isSearchFocused else { return }
-                    moveSelection(by: -3, in: summary.visible)
-                }
-                .keyboardShortcut(.upArrow, modifiers: [])
-                Button("") {
-                    guard !isSearchFocused else { return }
-                    moveSelection(by: 3, in: summary.visible)
-                }
-                .keyboardShortcut(.downArrow, modifiers: [])
-                Button("") {
-                    guard !isSearchFocused else { return }
-                    deleteSelectedEntries(in: summary.visible)
-                }
-                .keyboardShortcut(.delete, modifiers: [])
-                Button("") {
-                    guard !isSearchFocused,
-                          let id = selectedEntryID,
-                          let entry = summary.visible.first(where: { $0.id == id }),
-                          let url = store.existingFileURL(for: entry) else { return }
-                    HistoryQuickLookCoordinator.shared.preview(url: url)
-                }
-                .keyboardShortcut(.space, modifiers: [])
-                Button("") {
-                    guard !isSearchFocused,
-                          let id = selectedEntryID,
-                          let entry = summary.visible.first(where: { $0.id == id }) else { return }
-                    onEdit(entry)
-                }
-                .keyboardShortcut(.return, modifiers: [])
             }
             .opacity(0)
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         )
+        .onChange(of: selectedFilter) { _, _ in
+            selectedEntryID = nil
+            selectedEntryIDs.removeAll()
+        }
+        .onChange(of: searchText) { _, _ in
+            selectedEntryID = nil
+            selectedEntryIDs.removeAll()
+        }
         .onAppear {
             store.pruneMissingFiles()
+        }
+        .task(id: "\(store.entries.count)-\(store.entries.first?.date.timeIntervalSinceReferenceDate ?? 0)") {
+            totalStorageBytes = await store.calculateTotalStorageBytes()
         }
         .onDisappear {
             undoHideTask?.cancel()
@@ -433,15 +443,17 @@ public struct HistoryWindowView: View {
             store.scheduleDelete(entry, undoWindowSeconds: 5.0)
         }
         undoHideTask?.cancel()
+        let existingIDs = Set(undoEntries.map(\.id))
+        let merged = undoEntries + entries.filter { !existingIDs.contains($0.id) }
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-            undoEntries = entries
+            undoEntries = merged
         }
+        let batchIDs = Set(merged.map(\.id))
         undoHideTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-                let currentIDs = Set(undoEntries.map(\.id))
-                if currentIDs == removedIDs {
+                if Set(undoEntries.map(\.id)) == batchIDs {
                     undoEntries.removeAll()
                 }
             }
@@ -450,6 +462,33 @@ public struct HistoryWindowView: View {
 
     private var emptyStateView: some View {
         let isSearching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let iconName: String = if isSearching {
+            "magnifyingglass"
+        } else {
+            switch selectedFilter {
+            case .favorites: "star"
+            case .videos: "video.slash"
+            default: "photo.on.rectangle.angled"
+            }
+        }
+        let titleKey: String = if isSearching {
+            "history.empty_search_title"
+        } else {
+            switch selectedFilter {
+            case .favorites: "history.empty_favorites_title"
+            case .videos: "history.empty_videos_title"
+            default: "history.empty_title"
+            }
+        }
+        let subtitleKey: String = if isSearching {
+            "history.empty_search_subtitle"
+        } else {
+            switch selectedFilter {
+            case .favorites: "history.empty_favorites_subtitle"
+            case .videos: "history.empty_videos_subtitle"
+            default: "history.empty_subtitle"
+            }
+        }
         return VStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -459,14 +498,14 @@ public struct HistoryWindowView: View {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .strokeBorder(StudioStyle.highlight.opacity(0.3), lineWidth: 1)
                     )
-                Image(systemName: isSearching ? "magnifyingglass" : (selectedFilter == .videos ? "video.slash" : "photo.on.rectangle.angled"))
+                Image(systemName: iconName)
                     .font(.system(size: 28, weight: .semibold))
                     .foregroundStyle(StudioStyle.highlight)
             }
 
-            Text(isSearching ? L("history.empty_search_title") : (selectedFilter == .videos ? L("history.empty_videos_title") : L("history.empty_title")))
+            Text(L(titleKey))
                 .font(.title3.weight(.semibold))
-            Text(isSearching ? L("history.empty_search_subtitle") : (selectedFilter == .videos ? L("history.empty_videos_subtitle") : L("history.empty_subtitle")))
+            Text(L(subtitleKey))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -477,7 +516,7 @@ public struct HistoryWindowView: View {
                     searchText = ""
                 }
                 .padding(.top, 4)
-            } else {
+            } else if selectedFilter != .favorites {
                 let video = selectedFilter == .videos
                 let settings = AppSettings.shared
                 let shortcut = video ? nil : settings.captureShortcut
@@ -498,7 +537,7 @@ public struct HistoryWindowView: View {
 
     // MARK: - Header Bar
 
-    private func headerBar(allCount: Int, photosCount: Int, videosCount: Int) -> some View {
+    private func headerBar(allCount: Int, favoritesCount: Int, photosCount: Int, videosCount: Int, visible: [HistoryEntry]) -> some View {
         HStack(spacing: 8) {
             Spacer()
                 .frame(width: 72)
@@ -510,6 +549,7 @@ public struct HistoryWindowView: View {
                     let isSelected = selectedFilter == filter
                     let filterCount: Int = switch filter {
                     case .all: allCount
+                    case .favorites: favoritesCount
                     case .photos: photosCount
                     case .videos: videosCount
                     }
@@ -589,13 +629,24 @@ public struct HistoryWindowView: View {
                     .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
             )
 
+            if totalStorageBytes > 0 {
+                Text(ByteCountFormatter.string(fromByteCount: totalStorageBytes, countStyle: .file))
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(StudioStyle.panel))
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
+                    .fixedSize()
+            }
+
             GlassButton(
                 title: selectedEntryIDs.count > 1 ? "\(L("history.delete_button")) (\(selectedEntryIDs.count))" : L("history.clear_all"),
                 icon: "trash",
                 role: .destructive
             ) {
                 if selectedEntryIDs.count > 1 {
-                    deleteSelectedEntries(in: store.entries)
+                    deleteSelectedEntries(in: visible)
                 } else {
                     confirmClear = true
                 }

@@ -389,7 +389,7 @@ public enum AnnotationRenderer {
             context.scaleBy(x: zoomFactor, y: zoomFactor)
             context.translateBy(x: -lensCenter.x, y: -lensCenter.y)
 
-            baseImage.draw(at: .zero, from: NSRect(origin: .zero, size: imageSize), operation: .copy, fraction: 1.0)
+            baseImage.draw(at: .zero, from: NSRect(origin: .zero, size: imageSize), operation: .sourceOver, fraction: 1.0)
             context.restoreGState()
 
             context.setStrokeColor(CGColor(gray: 1, alpha: 0.95))

@@ -105,11 +105,18 @@ public enum TextRecognizer {
         return patterns.compactMap { try? NSRegularExpression(pattern: $0, options: []) }
     }()
 
-    nonisolated private static func performTextRecognition(on cgImage: CGImage, usesLanguageCorrection: Bool) -> [VNRecognizedTextObservation] {
+    nonisolated private static func makeTextRequest(usesLanguageCorrection: Bool) -> VNRecognizeTextRequest {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = usesLanguageCorrection
         request.automaticallyDetectsLanguage = true
+        return request
+    }
+
+    nonisolated private static func performTextRecognition(
+        on cgImage: CGImage,
+        request: VNRecognizeTextRequest
+    ) -> [VNRecognizedTextObservation] {
         let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
         do {
             try handler.perform([request])
@@ -120,14 +127,39 @@ public enum TextRecognizer {
         return request.results ?? []
     }
 
+    nonisolated private static func performTextRecognition(on cgImage: CGImage, usesLanguageCorrection: Bool) -> [VNRecognizedTextObservation] {
+        performTextRecognition(on: cgImage, request: makeTextRequest(usesLanguageCorrection: usesLanguageCorrection))
+    }
+
+    private final class TextRequestBox: @unchecked Sendable {
+        let request: VNRecognizeTextRequest
+        init(_ request: VNRecognizeTextRequest) {
+            self.request = request
+        }
+        func cancel() {
+            request.cancel()
+        }
+    }
+
+    nonisolated public static func recognize(in cgImage: CGImage, priority: TaskPriority = .userInitiated) async -> String {
+        let box = TextRequestBox(makeTextRequest(usesLanguageCorrection: true))
+        return await withTaskCancellationHandler {
+            await Task.detached(priority: priority) {
+                guard !Task.isCancelled else { return "" }
+                let observations = performTextRecognition(on: cgImage, request: box.request)
+                guard !Task.isCancelled else { return "" }
+                let lines = observations.compactMap { $0.topCandidates(1).first?.string }
+                return lines.joined(separator: "\n")
+            }.value
+        } onCancel: {
+            box.cancel()
+        }
+    }
+
     @MainActor
     public static func recognize(in image: NSImage) async -> String {
         guard let cg = ImageExporter.cgImage(from: image) else { return "" }
-        return await Task.detached(priority: .userInitiated) {
-            let observations = performTextRecognition(on: cg, usesLanguageCorrection: true)
-            let lines = observations.compactMap { $0.topCandidates(1).first?.string }
-            return lines.joined(separator: "\n")
-        }.value
+        return await recognize(in: cg, priority: .userInitiated)
     }
 
     /// Поиск чувствительных данных (email, телефоны, токены, номера карт) с возвратом их рамок в координатах поинтов (NSImage.size)
