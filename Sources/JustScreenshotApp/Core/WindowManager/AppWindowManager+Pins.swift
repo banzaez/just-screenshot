@@ -4,6 +4,15 @@ import SwiftUI
 extension AppWindowManager {
     // MARK: - Закрепление поверх окон (Pins)
 
+    nonisolated static func pinOrigin(size: NSSize, visible: NSRect, index: Int) -> NSPoint {
+        // Уменьшаем шаг каскада, чтобы все восемь позиций оставались на экране.
+        let roomX = (visible.width - size.width) / 2
+        let roomY = (visible.height - size.height) / 2
+        let step = min(28, roomX / 7, roomY / 7)
+        let offset = CGFloat(index % 8) * step
+        return NSPoint(x: visible.minX + roomX + offset, y: visible.minY + roomY - offset)
+    }
+
     public func pin(image: NSImage, id: UUID) {
         guard image.size.width > 0, image.size.height > 0 else { return }
 
@@ -26,8 +35,7 @@ extension AppWindowManager {
         let baseH = image.size.height * fitScale
         let minScale = max(1, minW / max(1, baseW), minH / max(1, baseH))
         let size = NSSize(width: min(maxW, baseW * minScale), height: min(maxH, baseH * minScale))
-        let offset = CGFloat(pins.count % 8) * 28
-        let origin = NSPoint(x: visible.midX - size.width / 2 + offset, y: visible.midY - size.height / 2 - offset)
+        let origin = Self.pinOrigin(size: size, visible: visible, index: pins.count)
 
         let window = NSWindow(
             contentRect: NSRect(origin: origin, size: size),

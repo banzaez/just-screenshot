@@ -110,7 +110,7 @@ extension AppWindowManager {
         let window = makeEditorWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1140, height: 740),
             title: L("video_editor.title", videoURL.lastPathComponent),
-            minSize: NSSize(width: 1040, height: 540),
+            minSize: VideoEditorWindowView.minimumSize,
             rootView: view,
             resetCascade: editors.isEmpty && videoEditors.isEmpty
         )
