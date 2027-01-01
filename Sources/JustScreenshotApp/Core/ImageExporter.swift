@@ -19,16 +19,20 @@ public enum ImageExporter {
         return nil
     }
 
+    private static let filenameDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        return formatter
+    }()
+
     /// Читаемое имя файла с датой и временем: например "Screenshot 2026-12-30 20.01.48.png"
     nonisolated public static func formattedFilename(
         prefix: String = "Screenshot",
         format: AppSettings.ExportImageFormat = .png,
         date: Date = Date()
     ) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let timestamp = formatter.string(from: date)
+        let timestamp = filenameDateFormatter.string(from: date)
         return "\(prefix) \(timestamp).\(format.fileExtension)"
     }
 
@@ -55,7 +59,7 @@ public enum ImageExporter {
         guard saveImage(image, to: url, format: chosenFormat) else {
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = L("video_editor.export_error")
+            alert.messageText = L("editor.save_error")
             alert.informativeText = url.lastPathComponent
             alert.addButton(withTitle: L("alert.ok"))
             alert.runModal()
@@ -92,16 +96,26 @@ public enum ImageExporter {
         let targetH = max(1, Int(round(image.size.height)))
         guard cg.width > targetW || cg.height > targetH else { return image }
 
-        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
+        let fallbackSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let preferredSpace = cg.colorSpace ?? fallbackSpace
+        let ctx = CGContext(
             data: nil,
             width: targetW,
             height: targetH,
             bitsPerComponent: 8,
             bytesPerRow: 0,
-            space: colorSpace,
+            space: preferredSpace,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
+        ) ?? CGContext(
+            data: nil,
+            width: targetW,
+            height: targetH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: fallbackSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+        guard let ctx else {
             return image
         }
         ctx.interpolationQuality = .high
@@ -282,15 +296,28 @@ public enum ImageExporter {
         pasteboard.setString(text, forType: .string)
     }
 
+    nonisolated static func sanitizedDragFilename(_ raw: String) -> String {
+        let base = (raw as NSString).lastPathComponent
+            .replacingOccurrences(of: "/", with: "")
+            .replacingOccurrences(of: "\\", with: "")
+            .replacingOccurrences(of: ":", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if base.isEmpty || base == "." || base == ".." {
+            return "Screenshot"
+        }
+        return base
+    }
+
     /// Асинхронный NSItemProvider для Drag & Drop без блокировки главного потока
     @MainActor
     public static func makeDragItemProvider(for image: NSImage, filename: String = "Screenshot") -> NSItemProvider {
         guard let cgImage = cgImage(from: image) else {
             return NSItemProvider(object: image)
         }
+        let safeName = sanitizedDragFilename(filename)
         scheduleDragTempCleanupIfNeeded()
         let provider = NSItemProvider()
-        provider.suggestedName = filename
+        provider.suggestedName = safeName
         provider.registerFileRepresentation(
             forTypeIdentifier: UTType.png.identifier,
             fileOptions: [],
@@ -305,7 +332,7 @@ public enum ImageExporter {
                     .appendingPathComponent("JustScreenshotDrag", isDirectory: true)
                 do {
                     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-                    let fileURL = tempDir.appendingPathComponent("\(filename)-\(UUID().uuidString.prefix(8)).png")
+                    let fileURL = tempDir.appendingPathComponent("\(safeName)-\(UUID().uuidString.prefix(8)).png")
                     try png.write(to: fileURL, options: .atomic)
                     completion(fileURL, false, nil)
                 } catch {

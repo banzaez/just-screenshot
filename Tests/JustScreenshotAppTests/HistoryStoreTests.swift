@@ -662,4 +662,35 @@ extension IsolatedHistoryStoreTests {
         #expect(store.contains(id: favID))
         #expect(!store.contains(id: extraID))
     }
+
+    @Test @MainActor func retentionStorageQuotaIgnoresExternalVideos() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("HistoryExternalQuota-\(UUID().uuidString)", isDirectory: true)
+        let extDir = FileManager.default.temporaryDirectory.appendingPathComponent("ExternalVideos-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: extDir, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.removeItem(at: extDir)
+        }
+
+        let store = HistoryStore(directory: dir, observeTermination: false)
+        let img = makeSolidNSImage(size: NSSize(width: 32, height: 32), color: .systemGreen)
+        let shotID = UUID()
+        _ = store.add(img, id: shotID)
+        await store.waitForPendingWrite(id: shotID)
+
+        // Создаём внешний видеофайл размером сильно больше квоты
+        let externalVideoURL = extDir.appendingPathComponent("large.mp4")
+        let bigData = Data(repeating: 0xAA, count: 64 * 1024)
+        try bigData.write(to: externalVideoURL)
+        store.addVideo(url: externalVideoURL, width: 1280, height: 720, duration: 5.0)
+
+        let shotSize = await store.calculateTotalStorageBytes() - Int64(bigData.count)
+        let generousInternalQuota = max(shotSize + 4096, 16_384)
+        await store.enforceRetentionPolicy(maxAgeDays: 0, maxStorageBytes: generousInternalQuota)
+
+        // Внешнее видео не должно вытеснять внутренний скриншот
+        #expect(store.contains(id: shotID))
+        #expect(FileManager.default.fileExists(atPath: externalVideoURL.path))
+    }
 }

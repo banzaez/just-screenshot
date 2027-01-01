@@ -500,4 +500,10 @@ struct AnnotationEditorAndVisionTests {
         #expect(unchangedCG.width == 200)
         #expect(unchangedCG.height == 100)
     }
+
+    @Test @MainActor func emptyTextAnnotationSizeMatchesEffectiveText() {
+        let item = AnnotationItem(tool: .text, startPoint: .zero, endPoint: .zero, color: .red, lineWidth: 2, text: "", fontSize: 24)
+        let expected = (item.effectiveText as NSString).size(withAttributes: [.font: NSFont.boldSystemFont(ofSize: item.fontSize)])
+        #expect(item.textSize == CGSize(width: ceil(expected.width), height: ceil(expected.height)))
+    }
 }

@@ -22,6 +22,7 @@ public struct QuickAccessOverlayView: View {
     @State private var justCopied = false
     @State private var isRecognizingOCR = false
     @State private var detectedQR: String?
+    @State private var shareAnchorBox = HUDShareAnchorBox()
 
     public init(
         item: CapturedItem,
@@ -52,10 +53,11 @@ public struct QuickAccessOverlayView: View {
     }
 
     private var pixelDimensionsText: String {
+        let unit = L("editor.unit_px")
         if let cg = ImageExporter.cgImage(from: item.image) {
-            return "\(cg.width) × \(cg.height) px"
+            return "\(cg.width) × \(cg.height) \(unit)"
         }
-        return "\(Int(item.image.size.width)) × \(Int(item.image.size.height)) px"
+        return "\(Int(item.image.size.width)) × \(Int(item.image.size.height)) \(unit)"
     }
 
     private func flash(_ text: String, autoClear: Bool = true) {
@@ -277,6 +279,7 @@ public struct QuickAccessOverlayView: View {
             justCopiedTask?.cancel()
             justCopiedTask = nil
         }
+        .background(HUDShareAnchorView(box: shareAnchorBox))
         .task {
             let found = await TextRecognizer.detectQRCodes(in: item.image)
             guard !Task.isCancelled else { return }
@@ -303,10 +306,31 @@ public struct QuickAccessOverlayView: View {
 
     private func shareImage() {
         let picker = NSSharingServicePicker(items: [item.image])
-        if let contentView = NSApp.keyWindow?.contentView ?? NSApp.windows.first(where: { $0.title == JustScreenshotWindowTitles.quickAccessHUD })?.contentView {
-            let rect = NSRect(x: contentView.bounds.midX, y: contentView.bounds.midY, width: 1, height: 1)
-            picker.show(relativeTo: rect, of: contentView, preferredEdge: .minY)
+        let anchorView = shareAnchorBox.view
+            ?? NSApp.keyWindow?.contentView
+            ?? NSApp.windows.first(where: { $0.title == JustScreenshotWindowTitles.quickAccessHUD })?.contentView
+        if let anchorView {
+            let rect = NSRect(x: anchorView.bounds.midX, y: anchorView.bounds.midY, width: 1, height: 1)
+            picker.show(relativeTo: rect, of: anchorView, preferredEdge: .minY)
         }
+    }
+}
+
+private final class HUDShareAnchorBox {
+    weak var view: NSView?
+}
+
+private struct HUDShareAnchorView: NSViewRepresentable {
+    let box: HUDShareAnchorBox
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        box.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        box.view = nsView
     }
 }
 

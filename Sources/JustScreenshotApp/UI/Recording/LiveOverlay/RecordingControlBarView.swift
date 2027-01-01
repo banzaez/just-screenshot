@@ -156,7 +156,7 @@ public struct RecordingControlBarView: View {
                         Image(systemName: "timer")
                             .font(.system(size: 11, weight: .semibold))
                         if settings.recordingCountdownSeconds > 0 {
-                            Text("\(settings.recordingCountdownSeconds)s")
+                            Text(L("unit.seconds_short", settings.recordingCountdownSeconds))
                                 .font(.system(size: 11, weight: .bold))
                                 .lineLimit(1)
                                 .fixedSize()

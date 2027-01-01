@@ -12,8 +12,9 @@ extension AppWindowManager {
         let activeIDs = Set(NSScreen.screens.map(\.displayID))
         let staleIDs = overlayPool.keys.filter { !activeIDs.contains($0) }
         for id in staleIDs {
-            if let window = overlayPool.removeValue(forKey: id),
+            if let window = overlayPool[id],
                !overlayWindows.contains(where: { $0 === window }) {
+                overlayPool.removeValue(forKey: id)
                 window.orderOut(nil)
                 window.contentView = nil
                 window.close()

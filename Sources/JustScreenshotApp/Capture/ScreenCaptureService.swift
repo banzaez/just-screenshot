@@ -185,6 +185,8 @@ public final class ScreenCaptureService {
         )
         let newEntry = ContentCacheEntry(content: content, timestamp: ContinuousClock.now)
         contentCacheLock.withLock { cache in
+            let pruneBefore = ContinuousClock.now - .seconds(1)
+            cache = cache.filter { $0.value.timestamp > pruneBefore }
             cache[key] = newEntry
         }
         return content

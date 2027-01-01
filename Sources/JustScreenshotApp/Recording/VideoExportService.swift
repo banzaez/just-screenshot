@@ -39,9 +39,16 @@ public final class VideoExportService: Sendable {
             throw VideoExportError.compositionTrackFailed
         }
 
+        let videoTimeRange = try? await videoTrack.load(.timeRange)
+        let videoEnd = videoTimeRange.map { min(endTime, CMTimeRangeGetEnd($0).seconds) } ?? endTime
+        guard videoEnd > startTime else {
+            throw VideoExportError.invalidTrimRange
+        }
+
+        let effectiveEndTime = videoEnd
         let trimTimeRange = CMTimeRange(
             start: CMTime(seconds: startTime, preferredTimescale: 600),
-            duration: CMTime(seconds: endTime - startTime, preferredTimescale: 600)
+            duration: CMTime(seconds: effectiveEndTime - startTime, preferredTimescale: 600)
         )
 
         try compVideoTrack.insertTimeRange(trimTimeRange, of: videoTrack, at: .zero)

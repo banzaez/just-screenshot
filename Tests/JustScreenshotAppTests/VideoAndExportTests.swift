@@ -372,4 +372,26 @@ extension VideoAndAnimatedExportTests {
         defer { model.cleanup() }
         #expect(model.currentExportOptions().outputFPS == nil)
     }
+
+    @Test @MainActor func videoEditorBeginEditGestureRecordsUndoForCropAndAnnotations() {
+        let model = VideoEditorModel(videoURL: URL(fileURLWithPath: "/tmp/nonexistent-test-video.mp4"))
+        defer { model.cleanup() }
+
+        let initialCrop = model.cropRect
+        model.beginEditGesture()
+        model.cropRect = CGRect(x: 0.1, y: 0.1, width: 0.6, height: 0.6)
+        #expect(model.canUndo)
+        model.undo()
+        #expect(model.cropRect == initialCrop)
+
+        model.addAnnotation(type: .blur)
+        let annoID = model.annotations[0].id
+        let originalRect = model.annotations[0].rect
+        model.beginEditGesture()
+        var moved = model.annotations[0]
+        moved.rect.origin = CGPoint(x: 0.05, y: 0.05)
+        model.updateAnnotation(moved)
+        model.undo()
+        #expect(model.annotations.first(where: { $0.id == annoID })?.rect == originalRect)
+    }
 }

@@ -329,5 +329,12 @@ extension LocalizationCatalog {
         "onboarding.next": "Далі",
         "onboarding.back": "Назад",
         "onboarding.done": "Почати",
+        "editor.save_error": "Помилка збереження",
+        "editor.scale_retina": "2× (Retina)",
+        "editor.scale_standard": "1× (Стандарт)",
+        "editor.counter_badge": "№ %d",
+        "settings.url_commands": "Дозволити URL-команди",
+        "settings.url_commands_desc": "Приймати посилання автоматизації justscreenshot:// (Raycast, Alfred, Команди)",
+        "unit.seconds_short": "%dс",
     ]
 }

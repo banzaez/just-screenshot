@@ -8,6 +8,9 @@ public struct EditorKeyHandlerModifier: ViewModifier {
     let onEscape: (() -> Bool)?
     let onSelectTool: ((AnnotationTool) -> Void)?
     let onCopy: (() -> Void)?
+    let onUndo: (() -> Void)?
+    let onRedo: (() -> Void)?
+    let onDuplicate: (() -> Void)?
 
     @State private var monitor: Any?
     @State private var ownerWindowBox = WeakWindowBox()
@@ -16,12 +19,18 @@ public struct EditorKeyHandlerModifier: ViewModifier {
         onDelete: @escaping () -> Void,
         onEscape: (() -> Bool)? = nil,
         onSelectTool: ((AnnotationTool) -> Void)? = nil,
-        onCopy: (() -> Void)? = nil
+        onCopy: (() -> Void)? = nil,
+        onUndo: (() -> Void)? = nil,
+        onRedo: (() -> Void)? = nil,
+        onDuplicate: (() -> Void)? = nil
     ) {
         self.onDelete = onDelete
         self.onEscape = onEscape
         self.onSelectTool = onSelectTool
         self.onCopy = onCopy
+        self.onUndo = onUndo
+        self.onRedo = onRedo
+        self.onDuplicate = onDuplicate
     }
 
     public func body(content: Content) -> some View {
@@ -61,6 +70,21 @@ public struct EditorKeyHandlerModifier: ViewModifier {
 
             if mods == .command, let onCopy, Int(event.keyCode) == kVK_ANSI_C {
                 DispatchQueue.main.async { onCopy() }
+                return nil
+            }
+
+            if mods == .command, let onUndo, Int(event.keyCode) == kVK_ANSI_Z {
+                DispatchQueue.main.async { onUndo() }
+                return nil
+            }
+
+            if mods == [.command, .shift], let onRedo, Int(event.keyCode) == kVK_ANSI_Z {
+                DispatchQueue.main.async { onRedo() }
+                return nil
+            }
+
+            if mods == .command, let onDuplicate, Int(event.keyCode) == kVK_ANSI_D {
+                DispatchQueue.main.async { onDuplicate() }
                 return nil
             }
 
@@ -131,13 +155,19 @@ public extension View {
         onDelete: @escaping () -> Void,
         onEscape: (() -> Bool)? = nil,
         onSelectTool: ((AnnotationTool) -> Void)? = nil,
-        onCopy: (() -> Void)? = nil
+        onCopy: (() -> Void)? = nil,
+        onUndo: (() -> Void)? = nil,
+        onRedo: (() -> Void)? = nil,
+        onDuplicate: (() -> Void)? = nil
     ) -> some View {
         modifier(EditorKeyHandlerModifier(
             onDelete: onDelete,
             onEscape: onEscape,
             onSelectTool: onSelectTool,
-            onCopy: onCopy
+            onCopy: onCopy,
+            onUndo: onUndo,
+            onRedo: onRedo,
+            onDuplicate: onDuplicate
         ))
     }
 }

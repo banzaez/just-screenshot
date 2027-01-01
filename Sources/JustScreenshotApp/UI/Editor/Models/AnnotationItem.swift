@@ -71,8 +71,10 @@ public struct AnnotationItem: Identifiable, Sendable {
 
     /// Измеренный размер текстового блока (совпадает с рендером)
     public var textSize: CGSize {
-        let str = (text.isEmpty ? "Aa" : text) as NSString
-        let s = str.size(withAttributes: [.font: NSFont.boldSystemFont(ofSize: fontSize)])
+        let displayText = text.isEmpty
+            ? LocalizationCatalog.translate("editor.default_text", for: LocalizationManager.currentLanguageSnapshot)
+            : text
+        let s = (displayText as NSString).size(withAttributes: [.font: NSFont.boldSystemFont(ofSize: fontSize)])
         return CGSize(width: ceil(s.width), height: ceil(s.height))
     }
 

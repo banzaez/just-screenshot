@@ -1,10 +1,7 @@
 import SwiftUI
 
-/// Модификатор скрытых горячих клавиш редактора (без Delete/Esc — их обрабатывает editorKeyHandler)
+/// Модификатор скрытых горячих клавиш редактора (Delete/Esc/⌘Z/⌘⇧Z/⌘D обрабатывает editorKeyHandler)
 struct EditorKeyboardShortcutsModifier: ViewModifier {
-    let onUndo: () -> Void
-    let onRedo: () -> Void
-    let onDuplicate: () -> Void
     let onFit: () -> Void
     let onZoomIn: () -> Void
     let onZoomOut: () -> Void
@@ -13,9 +10,6 @@ struct EditorKeyboardShortcutsModifier: ViewModifier {
         content
             .background(
                 Group {
-                    Button("") { onUndo() }.keyboardShortcut("z", modifiers: [.command])
-                    Button("") { onRedo() }.keyboardShortcut("z", modifiers: [.command, .shift])
-                    Button("") { onDuplicate() }.keyboardShortcut("d", modifiers: [.command])
                     Button("") { onFit() }.keyboardShortcut("0", modifiers: [.command])
                     Button("") { onZoomIn() }.keyboardShortcut("=", modifiers: [.command])
                     Button("") { onZoomOut() }.keyboardShortcut("-", modifiers: [.command])
@@ -30,17 +24,11 @@ struct EditorKeyboardShortcutsModifier: ViewModifier {
 
 extension View {
     func editorKeyboardShortcuts(
-        onUndo: @escaping () -> Void,
-        onRedo: @escaping () -> Void,
-        onDuplicate: @escaping () -> Void,
         onFit: @escaping () -> Void,
         onZoomIn: @escaping () -> Void,
         onZoomOut: @escaping () -> Void
     ) -> some View {
         modifier(EditorKeyboardShortcutsModifier(
-            onUndo: onUndo,
-            onRedo: onRedo,
-            onDuplicate: onDuplicate,
             onFit: onFit,
             onZoomIn: onZoomIn,
             onZoomOut: onZoomOut

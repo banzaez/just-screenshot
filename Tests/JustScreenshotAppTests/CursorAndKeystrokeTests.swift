@@ -342,4 +342,18 @@ struct KeystrokeFormatterTests {
         #expect(model.trimEnd == 10.0)
         #expect(!model.hasUserEditedTrim)
     }
+
+    @Test @MainActor func cursorAndKeystrokeAlignStartUptimeClampsNonNegative() {
+        let cursor = CursorTrackRecorder.shared
+        cursor.start(recordingRect: CGRect(x: 0, y: 0, width: 100, height: 100))
+        cursor.alignStartUptime(to: ProcessInfo.processInfo.systemUptime + 10.0)
+        let cursorTrack = cursor.stop()
+        #expect(cursorTrack.keyframes.allSatisfy { $0.timestamp >= 0 })
+
+        let keys = KeystrokeTrackRecorder.shared
+        keys.start()
+        keys.alignStartUptime(to: ProcessInfo.processInfo.systemUptime + 10.0)
+        let keyTrack = keys.stop()
+        #expect(keyTrack.events.allSatisfy { $0.timestamp >= 0 })
+    }
 }

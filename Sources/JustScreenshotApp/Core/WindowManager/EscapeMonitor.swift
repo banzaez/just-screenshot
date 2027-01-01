@@ -22,6 +22,7 @@ final class EscapeMonitor {
     func start(
         includeGlobal: Bool = false,
         useHotKeyFallback: Bool = false,
+        shouldConsumeGlobal: (@Sendable () -> Bool)? = nil,
         shouldHandle: @escaping @MainActor () -> Bool = { true },
         onEscape: @escaping @MainActor () -> Void
     ) {
@@ -42,7 +43,8 @@ final class EscapeMonitor {
             GlobalHotKeyManager.shared.register(
                 id: hotKeyID,
                 keyCode: UInt32(kVK_Escape),
-                modifiers: 0
+                modifiers: 0,
+                shouldConsume: shouldConsumeGlobal
             ) {
                 guard shouldHandle() else { return }
                 onEscape()

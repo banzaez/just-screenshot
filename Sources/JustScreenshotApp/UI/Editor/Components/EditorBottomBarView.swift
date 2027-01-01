@@ -308,18 +308,18 @@ public struct EditorBottomBarView: View {
                             exportAt1x = false
                         } label: {
                             if !exportAt1x {
-                                Label("2× (Retina)", systemImage: "checkmark")
+                                Label(L("editor.scale_retina"), systemImage: "checkmark")
                             } else {
-                                Text("2× (Retina)")
+                                Text(L("editor.scale_retina"))
                             }
                         }
                         Button {
                             exportAt1x = true
                         } label: {
                             if exportAt1x {
-                                Label("1× (Standard)", systemImage: "checkmark")
+                                Label(L("editor.scale_standard"), systemImage: "checkmark")
                             } else {
-                                Text("1× (Standard)")
+                                Text(L("editor.scale_standard"))
                             }
                         }
                     }

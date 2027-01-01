@@ -149,8 +149,13 @@ EOF
 sign_item() {
     local identity="$1"
     local target="$2"
+    local entitlements="${3:-}"
     if [[ "$identity" == Developer\ ID\ Application* ]]; then
-        codesign --force --options runtime --timestamp --sign "$identity" "$target"
+        if [ -n "$entitlements" ] && [ -f "$entitlements" ]; then
+            codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$target"
+        else
+            codesign --force --options runtime --timestamp --sign "$identity" "$target"
+        fi
     else
         codesign --force --sign "$identity" "$target"
     fi
@@ -199,7 +204,7 @@ while IFS= read -r resource_bundle; do
     fi
 done < <(find "$RESOURCES_DIR" -maxdepth 1 -name "*.bundle" -type d)
 
-sign_item "$ACTIVE_IDENTITY" "$BUNDLE_DIR"
+sign_item "$ACTIVE_IDENTITY" "$BUNDLE_DIR" "$SCRIPT_DIR/entitlements.plist"
 
 echo "✅ $APP_NAME.app v$APP_VERSION (Build $APP_BUILD) успешно собран!"
 

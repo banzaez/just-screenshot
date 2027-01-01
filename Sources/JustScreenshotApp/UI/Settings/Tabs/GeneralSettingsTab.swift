@@ -77,12 +77,13 @@ struct GeneralSettingsTab: View {
                                 .font(.system(size: 12))
                             Spacer()
                             Picker("", selection: $settings.hudLifetimeSeconds) {
-                                Text("5s").tag(5)
-                                Text("9s").tag(9)
-                                Text("15s").tag(15)
+                                Text(L("unit.seconds_short", 5)).tag(5)
+                                Text(L("unit.seconds_short", 9)).tag(9)
+                                Text(L("unit.seconds_short", 15)).tag(15)
                                 Text(L("settings.hud_timeout_never")).tag(0)
                             }
                             .labelsHidden()
+                            .accessibilityLabel(L("settings.hud_timeout"))
                             .pickerStyle(.segmented)
                             .frame(width: 240)
                         }
@@ -93,6 +94,14 @@ struct GeneralSettingsTab: View {
                     GlassToggleRow(
                         title: L("settings.play_sound"),
                         isOn: $settings.playSound
+                    )
+
+                    GlassDivider()
+
+                    GlassToggleRow(
+                        title: L("settings.url_commands"),
+                        subtitle: L("settings.url_commands_desc"),
+                        isOn: $settings.enableURLSchemeCommands
                     )
 
                     GlassDivider()
@@ -179,6 +188,7 @@ struct GeneralSettingsTab: View {
                             }
                         }
                         .labelsHidden()
+                        .accessibilityLabel(L("settings.history.max_age"))
                         .pickerStyle(.segmented)
                         .frame(width: 260)
                     }
@@ -196,6 +206,7 @@ struct GeneralSettingsTab: View {
                             }
                         }
                         .labelsHidden()
+                        .accessibilityLabel(L("settings.history.max_size"))
                         .pickerStyle(.segmented)
                         .frame(width: 260)
                     }

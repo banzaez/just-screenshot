@@ -159,9 +159,7 @@ extension VideoAnnotationBurnIn {
 
         let uiScale = max(0.75, min(2.5, height / 720.0))
         let strokeWidth = 2.2 * uiScale
-        var unionRect = CGRect.null
-        var drawItems: [(rect: CGRect, alpha: CGFloat, isRightClick: Bool)] = []
-        drawItems.reserveCapacity(ripples.count)
+        var result = image
 
         for ripple in ripples {
             let alpha = max(0.0, 1.0 - ripple.progress)
@@ -171,35 +169,31 @@ extension VideoAnnotationBurnIn {
             // В CoreGraphics y=0 снизу, а CursorTrack хранит y=0 сверху
             let cy = (1.0 - min(1.0, max(0.0, ripple.point.y))) * height
             let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2)
-            let padded = rect.insetBy(dx: -strokeWidth, dy: -strokeWidth)
-            unionRect = unionRect.union(padded)
-            drawItems.append((rect, alpha, ripple.isRightClick))
-        }
+            let clippedBox = rect.insetBy(dx: -strokeWidth, dy: -strokeWidth).intersection(extent).integral
+            guard clippedBox.width >= 1, clippedBox.height >= 1,
+                  let ctx = makeOverlayContext(width: Int(clippedBox.width), height: Int(clippedBox.height)) else {
+                continue
+            }
 
-        guard !drawItems.isEmpty, !unionRect.isNull else { return image }
-        let clippedBox = unionRect.intersection(extent).integral
-        guard let ctx = makeOverlayContext(width: Int(clippedBox.width), height: Int(clippedBox.height)) else {
-            return image
-        }
-
-        ctx.translateBy(x: -clippedBox.origin.x, y: -clippedBox.origin.y)
-        for item in drawItems {
-            if item.isRightClick {
-                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.6, blue: 0.2, alpha: 0.26 * item.alpha))
-                ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.65, blue: 0.25, alpha: 0.85 * item.alpha))
+            ctx.translateBy(x: -clippedBox.origin.x, y: -clippedBox.origin.y)
+            if ripple.isRightClick {
+                ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.6, blue: 0.2, alpha: 0.26 * alpha))
+                ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.65, blue: 0.25, alpha: 0.85 * alpha))
             } else {
-                ctx.setFillColor(CGColor(srgbRed: 0.2, green: 0.6, blue: 1.0, alpha: 0.24 * item.alpha))
-                ctx.setStrokeColor(CGColor(srgbRed: 0.35, green: 0.72, blue: 1.0, alpha: 0.85 * item.alpha))
+                ctx.setFillColor(CGColor(srgbRed: 0.2, green: 0.6, blue: 1.0, alpha: 0.24 * alpha))
+                ctx.setStrokeColor(CGColor(srgbRed: 0.35, green: 0.72, blue: 1.0, alpha: 0.85 * alpha))
             }
             ctx.setLineWidth(strokeWidth)
-            ctx.fillEllipse(in: item.rect)
-            ctx.strokeEllipse(in: item.rect)
+            ctx.fillEllipse(in: rect)
+            ctx.strokeEllipse(in: rect)
+
+            guard let cgOverlay = ctx.makeImage() else { continue }
+            let overlayCI = CIImage(cgImage: cgOverlay)
+                .transformed(by: CGAffineTransform(translationX: clippedBox.origin.x, y: clippedBox.origin.y))
+            result = overlayCI.composited(over: result)
         }
 
-        guard let cgOverlay = ctx.makeImage() else { return image }
-        let overlayCI = CIImage(cgImage: cgOverlay)
-            .transformed(by: CGAffineTransform(translationX: clippedBox.origin.x, y: clippedBox.origin.y))
-        return overlayCI.composited(over: image).cropped(to: extent)
+        return result.cropped(to: extent)
     }
 
     nonisolated static func applyTypingEffects(
@@ -214,9 +208,7 @@ extension VideoAnnotationBurnIn {
         let uiScale = max(0.75, min(2.5, height / 720.0))
         let strokeWidth = 2.0 * uiScale
         let glowPad = 6.0 * uiScale
-        var unionRect = CGRect.null
-        var drawItems: [(rect: CGRect, alpha: CGFloat)] = []
-        drawItems.reserveCapacity(effects.count)
+        var result = image
 
         for effect in effects {
             let alpha = max(0.0, 1.0 - effect.progress)
@@ -225,32 +217,28 @@ extension VideoAnnotationBurnIn {
             let cx = min(1.0, max(0.0, effect.point.x)) * width
             let cy = (1.0 - min(1.0, max(0.0, effect.point.y))) * height
             let rect = CGRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2)
-            let padded = rect.insetBy(dx: -(strokeWidth + glowPad), dy: -(strokeWidth + glowPad))
-            unionRect = unionRect.union(padded)
-            drawItems.append((rect, alpha))
-        }
+            let clippedBox = rect.insetBy(dx: -(strokeWidth + glowPad), dy: -(strokeWidth + glowPad)).intersection(extent).integral
+            guard clippedBox.width >= 1, clippedBox.height >= 1,
+                  let ctx = makeOverlayContext(width: Int(clippedBox.width), height: Int(clippedBox.height)) else {
+                continue
+            }
 
-        guard !drawItems.isEmpty, !unionRect.isNull else { return image }
-        let clippedBox = unionRect.intersection(extent).integral
-        guard let ctx = makeOverlayContext(width: Int(clippedBox.width), height: Int(clippedBox.height)) else {
-            return image
-        }
-
-        ctx.translateBy(x: -clippedBox.origin.x, y: -clippedBox.origin.y)
-        for item in drawItems {
+            ctx.translateBy(x: -clippedBox.origin.x, y: -clippedBox.origin.y)
             ctx.saveGState()
-            ctx.setShadow(offset: .zero, blur: glowPad, color: CGColor(srgbRed: 1.0, green: 0.15, blue: 0.15, alpha: 0.55 * item.alpha))
-            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.2, blue: 0.2, alpha: 0.26 * item.alpha))
-            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.22, blue: 0.22, alpha: 0.9 * item.alpha))
+            ctx.setShadow(offset: .zero, blur: glowPad, color: CGColor(srgbRed: 1.0, green: 0.15, blue: 0.15, alpha: 0.55 * alpha))
+            ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.2, blue: 0.2, alpha: 0.26 * alpha))
+            ctx.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.22, blue: 0.22, alpha: 0.9 * alpha))
             ctx.setLineWidth(strokeWidth)
-            ctx.fillEllipse(in: item.rect)
-            ctx.strokeEllipse(in: item.rect)
+            ctx.fillEllipse(in: rect)
+            ctx.strokeEllipse(in: rect)
             ctx.restoreGState()
+
+            guard let cgOverlay = ctx.makeImage() else { continue }
+            let overlayCI = CIImage(cgImage: cgOverlay)
+                .transformed(by: CGAffineTransform(translationX: clippedBox.origin.x, y: clippedBox.origin.y))
+            result = overlayCI.composited(over: result)
         }
 
-        guard let cgOverlay = ctx.makeImage() else { return image }
-        let overlayCI = CIImage(cgImage: cgOverlay)
-            .transformed(by: CGAffineTransform(translationX: clippedBox.origin.x, y: clippedBox.origin.y))
-        return overlayCI.composited(over: image).cropped(to: extent)
+        return result.cropped(to: extent)
     }
 }

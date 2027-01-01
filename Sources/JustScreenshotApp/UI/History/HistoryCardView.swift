@@ -249,6 +249,12 @@ struct HistoryCard: View {
         }
         .shadow(color: Color.black.opacity(hovering ? 0.12 : 0.04), radius: hovering ? 8 : 4, x: 0, y: hovering ? 4 : 2)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hovering)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(entry.kind == .video ? L("history.filter.videos") : L("history.filter.photos")), \(entry.width) × \(entry.height)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAction(named: Text(L("history.edit")), onEdit)
+        .accessibilityAction(named: Text(L("editor.copy"))) { triggerCopy() }
+        .accessibilityAction(named: Text(L("history.delete_button")), onDelete)
         .contextMenu {
             Button(L("history.edit"), action: onEdit)
             Button(entry.isFavorite ? L("history.unfavorite") : L("history.favorite"), action: onToggleFavorite)

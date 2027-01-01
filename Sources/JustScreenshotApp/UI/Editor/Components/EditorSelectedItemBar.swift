@@ -150,7 +150,7 @@ public struct EditorSelectedItemBar: View {
                         
                         if item.tool == .counter {
                             EditorIconButton("minus", title: L("editor.selected.num_minus")) { onCounterChange(max(1, item.counterNumber - 1)) }
-                            Text("№ \(item.counterNumber)").font(.callout.monospacedDigit()).frame(width: 44)
+                            Text(L("editor.counter_badge", item.counterNumber)).font(.callout.monospacedDigit()).frame(width: 44)
                             EditorIconButton("plus", title: L("editor.selected.num_plus")) { onCounterChange(item.counterNumber + 1) }
                             Divider().frame(height: 20)
                             SelectedAnnotationBarControls.FontSizeControls(

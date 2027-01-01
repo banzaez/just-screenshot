@@ -18,9 +18,9 @@ extension AppWindowManager {
         let model = AnnotationEditorModel(capturedItem: effectiveItem, restoredState: restored?.state)
         let view = AnnotationEditorWindowView(
             model: model,
-            onSave: { [weak self] finalImage in
-                if ImageExporter.saveImageWithDialog(finalImage, defaultName: "Annotated") {
-                    self?.saveEditorToHistory(finalImage: finalImage, model: model)
+            onSave: { [weak self] exportImage, historyImage in
+                if ImageExporter.saveImageWithDialog(exportImage, defaultName: "Annotated") {
+                    self?.saveEditorToHistory(finalImage: historyImage, model: model)
                 }
             },
             onSaveToHistory: { [weak self] finalImage in

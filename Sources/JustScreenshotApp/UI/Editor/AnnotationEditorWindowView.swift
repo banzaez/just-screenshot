@@ -5,7 +5,7 @@ import AppKit
 public struct AnnotationEditorWindowView: View {
     @Bindable public var model: AnnotationEditorModel
     @Bindable private var settings = AppSettings.shared
-    public let onSave: (NSImage) -> Void
+    public let onSave: (NSImage, NSImage) -> Void
     public let onSaveToHistory: ((NSImage) -> Void)?
     public let onImageSizeChange: ((CGSize) -> Void)?
     public let onDelete: () -> Void
@@ -28,7 +28,7 @@ public struct AnnotationEditorWindowView: View {
 
     public init(
         model: AnnotationEditorModel,
-        onSave: @escaping (NSImage) -> Void,
+        onSave: @escaping (NSImage, NSImage) -> Void,
         onSaveToHistory: ((NSImage) -> Void)? = nil,
         onImageSizeChange: ((CGSize) -> Void)? = nil,
         onDelete: @escaping () -> Void = {},
@@ -296,7 +296,8 @@ public struct AnnotationEditorWindowView: View {
                     },
                     onSave: {
                         let rendered = model.renderFinalImage()
-                        onSave(exportAt1x ? ImageExporter.downscaledTo1x(rendered) : rendered)
+                        let exported = exportAt1x ? ImageExporter.downscaledTo1x(rendered) : rendered
+                        onSave(exported, rendered)
                     }
                 )
                 .onChange(of: exportAt1x) { _, newValue in
@@ -362,12 +363,12 @@ public struct AnnotationEditorWindowView: View {
                 return false
             },
             onSelectTool: { model.selectTool($0) },
-            onCopy: copyAction
-        )
-        .editorKeyboardShortcuts(
+            onCopy: copyAction,
             onUndo: { model.undo() },
             onRedo: { model.redo() },
-            onDuplicate: { model.duplicateSelected() },
+            onDuplicate: { model.duplicateSelected() }
+        )
+        .editorKeyboardShortcuts(
             onFit: { fitMode = true },
             onZoomIn: { setZoom(zoom * 1.25) },
             onZoomOut: { setZoom(zoom / 1.25) }

@@ -330,5 +330,12 @@ extension LocalizationCatalog {
         "onboarding.next": "Next",
         "onboarding.back": "Back",
         "onboarding.done": "Get Started",
+        "editor.save_error": "Save Error",
+        "editor.scale_retina": "2× (Retina)",
+        "editor.scale_standard": "1× (Standard)",
+        "editor.counter_badge": "#%d",
+        "settings.url_commands": "Allow URL commands",
+        "settings.url_commands_desc": "Accept automation links via justscreenshot:// (Raycast, Alfred, Shortcuts)",
+        "unit.seconds_short": "%ds",
     ]
 }

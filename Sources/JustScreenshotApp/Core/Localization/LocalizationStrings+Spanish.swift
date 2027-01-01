@@ -329,5 +329,12 @@ extension LocalizationCatalog {
         "onboarding.next": "Siguiente",
         "onboarding.back": "Atrás",
         "onboarding.done": "Empezar",
+        "editor.save_error": "Error al guardar",
+        "editor.scale_retina": "2× (Retina)",
+        "editor.scale_standard": "1× (Estándar)",
+        "editor.counter_badge": "#%d",
+        "settings.url_commands": "Permitir comandos URL",
+        "settings.url_commands_desc": "Aceptar enlaces de automatización justscreenshot:// (Raycast, Alfred, Atajos)",
+        "unit.seconds_short": "%ds",
     ]
 }

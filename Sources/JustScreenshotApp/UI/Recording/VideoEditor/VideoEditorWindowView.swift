@@ -39,131 +39,9 @@ public struct VideoEditorWindowView: View {
                 .zIndex(1)
 
                 // 2. Основная рабочая область (Плеер + Canvas оверлей + Crop вне зума)
-                ZStack {
-                    Color.black
-
-                    GeometryReader { geo in
-                        let containerSize = geo.size
-                        let videoRect = model.videoContentRect(in: containerSize)
-
-                        let zoom = model.isSmartZoomEnabled ? model.currentCameraZoom : 1.0
-                        let maxPanX = max(0, (videoRect.width * (zoom - 1.0)) / 2)
-                        let maxPanY = max(0, (videoRect.height * (zoom - 1.0)) / 2)
-
-                        let rawPanX = (0.5 - model.currentCameraFocus.x) * videoRect.width * (zoom - 1.0)
-                        let rawPanY = (0.5 - model.currentCameraFocus.y) * videoRect.height * (zoom - 1.0)
-
-                        let panX = min(maxPanX, max(-maxPanX, rawPanX))
-                        let panY = min(maxPanY, max(-maxPanY, rawPanY))
-
-                        ZStack {
-                            Group {
-                                VideoPlayerRepresentable(player: model.player)
-                                VideoOverlayCanvasView(model: model)
-
-                                // Постпроцессинг подсветки кликов мыши в координатах исходного видео
-                                if model.isClickHighlightsEnabled && !model.activeClickRipples.isEmpty {
-                                    ZStack {
-                                        ForEach(Array(model.activeClickRipples.enumerated()), id: \.offset) { _, ripple in
-                                            let radius = 8.0 + ripple.progress * 24.0
-                                            let alpha = Double(max(0, 1.0 - ripple.progress))
-                                            let px = videoRect.origin.x + ripple.point.x * videoRect.width
-                                            let py = videoRect.origin.y + ripple.point.y * videoRect.height
-                                            let strokeColor: Color = ripple.isRightClick ? Color(red: 1.0, green: 0.65, blue: 0.25) : Color(red: 0.35, green: 0.72, blue: 1.0)
-                                            let fillColor: Color = ripple.isRightClick ? Color(red: 1.0, green: 0.6, blue: 0.2) : Color(red: 0.2, green: 0.6, blue: 1.0)
-
-                                            Circle()
-                                                .fill(fillColor.opacity(0.24 * alpha))
-                                                .overlay(Circle().stroke(strokeColor.opacity(0.85 * alpha), lineWidth: 2.2))
-                                                .frame(width: radius * 2, height: radius * 2)
-                                                .position(x: px, y: py)
-                                        }
-                                    }
-                                    .allowsHitTesting(false)
-                                }
-
-                                // Постпроцессинг красного эффекта в месте ввода текста
-                                if model.isTypingHighlightEnabled && !model.activeTypingEffects.isEmpty {
-                                    ZStack {
-                                        ForEach(Array(model.activeTypingEffects.enumerated()), id: \.offset) { _, effect in
-                                            let radius = 6.0 + effect.progress * 18.0
-                                            let alpha = Double(max(0, 1.0 - effect.progress))
-                                            let px = videoRect.origin.x + effect.point.x * videoRect.width
-                                            let py = videoRect.origin.y + effect.point.y * videoRect.height
-
-                                            Circle()
-                                                .fill(Color.red.opacity(0.26 * alpha))
-                                                .overlay(Circle().stroke(Color.red.opacity(0.9 * alpha), lineWidth: 2.0))
-                                                .shadow(color: Color.red.opacity(0.5 * alpha), radius: 6)
-                                                .frame(width: radius * 2, height: radius * 2)
-                                                .position(x: px, y: py)
-                                        }
-                                    }
-                                    .allowsHitTesting(false)
-                                }
-                            }
-                            .scaleEffect(zoom, anchor: .center)
-                            .offset(x: panX, y: panY)
-                            .animation(.interpolatingSpring(stiffness: 110, damping: 16), value: model.currentCameraFocus)
-                            .animation(.interpolatingSpring(stiffness: 110, damping: 16), value: model.currentCameraZoom)
-                            .animation(.easeInOut(duration: 0.28), value: model.isSmartZoomEnabled)
-
-                            // Рамка кадрирования всегда находится в координатах незумированного кадра
-                            if model.isCropping {
-                                NormalizedCropOverlayView(
-                                    cropRect: Bindable(model).cropRect,
-                                    containerSize: containerSize,
-                                    contentRect: videoRect
-                                )
-                            }
-
-                            // Постпроцессинг бейджа нажатых клавиш (Keystrokes HUD) с учётом Smart Zoom
-                            if model.isKeystrokesEnabled,
-                               let text = model.currentKeystrokeText,
-                               model.currentKeystrokeAlpha > 0.001 {
-                                let resolvedPos = model.keystrokePosition.resolved(
-                                    cameraFocus: model.currentCameraFocus,
-                                    cameraZoom: zoom
-                                )
-                                let sizeScale = CGFloat(model.keystrokeSize.rawValue)
-                                let edgeInset: CGFloat = 24
-                                let alignment: Alignment = {
-                                    switch resolvedPos {
-                                    case .bottomCenter: return .bottom
-                                    case .bottomLeft: return .bottomLeading
-                                    case .bottomRight: return .bottomTrailing
-                                    case .topCenter: return .top
-                                    }
-                                }()
-
-                                Text(text)
-                                    .font(.system(size: 16 * sizeScale, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 16 * sizeScale)
-                                    .padding(.vertical, 9 * sizeScale)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 10 * sizeScale, style: .continuous)
-                                            .fill(Color(red: 0.07, green: 0.07, blue: 0.09).opacity(0.92))
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 10 * sizeScale, style: .continuous)
-                                                    .strokeBorder(Color.white.opacity(0.32), lineWidth: 1.2)
-                                            )
-                                    )
-                                    .shadow(color: .black.opacity(0.55), radius: 10, y: 3)
-                                    .padding(edgeInset)
-                                    .frame(width: videoRect.width, height: videoRect.height, alignment: alignment)
-                                    .position(x: videoRect.midX, y: videoRect.midY)
-                                    .opacity(Double(model.currentKeystrokeAlpha))
-                                    .animation(.easeInOut(duration: 0.2), value: resolvedPos)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                    }
-                    .clipped()
-                }
-                .contentShape(Rectangle())
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .zIndex(0)
+                // Вынесена в отдельный subview, чтобы 30 Гц тики камеры/рипплов/кейстроков не перерисовывали тулбар
+                VideoEditorStageView(model: model)
+                    .zIndex(0)
 
                 // 3. Нижняя панель (Таймлайн и управление воспроизведением)
                 VStack(spacing: 0) {
@@ -214,6 +92,7 @@ public struct VideoEditorWindowView: View {
                             .buttonStyle(.plain)
                             .keyboardShortcut("i", modifiers: [])
                             .help(L("video_editor.set_trim_in"))
+                            .accessibilityLabel(L("video_editor.set_trim_in"))
 
                             Button {
                                 model.setTrimOutAtPlayhead()
@@ -224,6 +103,7 @@ public struct VideoEditorWindowView: View {
                             .buttonStyle(.plain)
                             .keyboardShortcut("o", modifiers: [])
                             .help(L("video_editor.set_trim_out"))
+                            .accessibilityLabel(L("video_editor.set_trim_out"))
 
                             if model.hasUserEditedTrim {
                                 Button {
@@ -235,6 +115,7 @@ public struct VideoEditorWindowView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .help(L("video_editor.reset_trim"))
+                                .accessibilityLabel(L("video_editor.reset_trim"))
                             }
                         }
 
@@ -252,6 +133,7 @@ public struct VideoEditorWindowView: View {
                             .opacity(model.canUndo ? 1 : 0.35)
                             .keyboardShortcut("z", modifiers: [.command])
                             .help(L("editor.undo"))
+                            .accessibilityLabel(L("editor.undo"))
 
                             Button {
                                 model.redo()
@@ -264,6 +146,7 @@ public struct VideoEditorWindowView: View {
                             .opacity(model.canRedo ? 1 : 0.35)
                             .keyboardShortcut("z", modifiers: [.command, .shift])
                             .help(L("editor.redo"))
+                            .accessibilityLabel(L("editor.redo"))
                         }
 
                         Spacer()
@@ -375,7 +258,7 @@ public struct VideoEditorWindowView: View {
         if secs >= 60 {
             return String(format: "%d:%02d", secs / 60, secs % 60)
         }
-        return "\(secs)s"
+        return L("unit.seconds_short", secs)
     }
 
     private func estimateExportSizeText(format: ExportFormat) -> String {
@@ -499,16 +382,18 @@ public struct VideoEditorWindowView: View {
     }
 
     private func cleanupStaleCopiedClips(in tempDir: URL) {
-        let cutoff = Date().addingTimeInterval(-3600)
-        guard let urls = try? FileManager.default.contentsOfDirectory(
-            at: tempDir,
-            includingPropertiesForKeys: [.contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        ) else { return }
-        for url in urls where url.lastPathComponent.hasPrefix("JustScreenshot-Clip-") && url.pathExtension == "mp4" {
-            if let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
-               date < cutoff {
-                try? FileManager.default.removeItem(at: url)
+        Task.detached(priority: .utility) {
+            let cutoff = Date().addingTimeInterval(-3600)
+            guard let urls = try? FileManager.default.contentsOfDirectory(
+                at: tempDir,
+                includingPropertiesForKeys: [.contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+            ) else { return }
+            for url in urls where url.lastPathComponent.hasPrefix("JustScreenshot-Clip-") && url.pathExtension == "mp4" {
+                if let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+                   date < cutoff {
+                    try? FileManager.default.removeItem(at: url)
+                }
             }
         }
     }
@@ -585,5 +470,159 @@ public struct VideoEditorWindowView: View {
                 NSWorkspace.shared.activateFileViewerSelecting([targetURL])
             }
         )
+    }
+}
+
+/// Изолированная сцена предпросмотра видеоредактора:
+/// 30 Гц обновления камеры, рипплов и кейстроков инвалидируют только этот subview, не затрагивая тулбар.
+private struct VideoEditorStageView: View {
+    var model: VideoEditorModel
+
+    var body: some View {
+        ZStack {
+            Color.black
+
+            GeometryReader { geo in
+                let containerSize = geo.size
+                let videoRect = model.videoContentRect(in: containerSize)
+
+                let zoom = model.isSmartZoomEnabled ? model.currentCameraZoom : 1.0
+                let maxPanX = max(0, (videoRect.width * (zoom - 1.0)) / 2)
+                let maxPanY = max(0, (videoRect.height * (zoom - 1.0)) / 2)
+
+                let rawPanX = (0.5 - model.currentCameraFocus.x) * videoRect.width * (zoom - 1.0)
+                let rawPanY = (0.5 - model.currentCameraFocus.y) * videoRect.height * (zoom - 1.0)
+
+                let panX = min(maxPanX, max(-maxPanX, rawPanX))
+                let panY = min(maxPanY, max(-maxPanY, rawPanY))
+
+                ZStack {
+                    Group {
+                        VideoPlayerRepresentable(player: model.player)
+                        VideoOverlayCanvasView(model: model)
+
+                        // Постпроцессинг подсветки кликов мыши в координатах исходного видео
+                        if model.isClickHighlightsEnabled && !model.activeClickRipples.isEmpty {
+                            ZStack {
+                                ForEach(Array(model.activeClickRipples.enumerated()), id: \.offset) { _, ripple in
+                                    let radius = 8.0 + ripple.progress * 24.0
+                                    let alpha = Double(max(0, 1.0 - ripple.progress))
+                                    let px = videoRect.origin.x + ripple.point.x * videoRect.width
+                                    let py = videoRect.origin.y + ripple.point.y * videoRect.height
+                                    let strokeColor: Color = ripple.isRightClick ? Color(red: 1.0, green: 0.65, blue: 0.25) : Color(red: 0.35, green: 0.72, blue: 1.0)
+                                    let fillColor: Color = ripple.isRightClick ? Color(red: 1.0, green: 0.6, blue: 0.2) : Color(red: 0.2, green: 0.6, blue: 1.0)
+
+                                    Circle()
+                                        .fill(fillColor.opacity(0.24 * alpha))
+                                        .overlay(Circle().stroke(strokeColor.opacity(0.85 * alpha), lineWidth: 2.2))
+                                        .frame(width: radius * 2, height: radius * 2)
+                                        .position(x: px, y: py)
+                                }
+                            }
+                            .allowsHitTesting(false)
+                        }
+
+                        // Постпроцессинг красного эффекта в месте ввода текста
+                        if model.isTypingHighlightEnabled && !model.activeTypingEffects.isEmpty {
+                            ZStack {
+                                ForEach(Array(model.activeTypingEffects.enumerated()), id: \.offset) { _, effect in
+                                    let radius = 6.0 + effect.progress * 18.0
+                                    let alpha = Double(max(0, 1.0 - effect.progress))
+                                    let px = videoRect.origin.x + effect.point.x * videoRect.width
+                                    let py = videoRect.origin.y + effect.point.y * videoRect.height
+
+                                    Circle()
+                                        .fill(Color.red.opacity(0.26 * alpha))
+                                        .overlay(Circle().stroke(Color.red.opacity(0.9 * alpha), lineWidth: 2.0))
+                                        .shadow(color: Color.red.opacity(0.5 * alpha), radius: 6)
+                                        .frame(width: radius * 2, height: radius * 2)
+                                        .position(x: px, y: py)
+                                }
+                            }
+                            .allowsHitTesting(false)
+                        }
+                    }
+                    .scaleEffect(zoom, anchor: .center)
+                    .offset(x: panX, y: panY)
+                    .animation(.interpolatingSpring(stiffness: 110, damping: 16), value: model.currentCameraFocus)
+                    .animation(.interpolatingSpring(stiffness: 110, damping: 16), value: model.currentCameraZoom)
+                    .animation(.easeInOut(duration: 0.28), value: model.isSmartZoomEnabled)
+
+                    // Рамка кадрирования всегда находится в координатах незумированного кадра
+                    if model.isCropping {
+                        NormalizedCropOverlayView(
+                            cropRect: Bindable(model).cropRect,
+                            containerSize: containerSize,
+                            contentRect: videoRect,
+                            onBeginEdit: { model.beginEditGesture() }
+                        )
+                    } else if model.hasCustomCrop {
+                        // Неинтерактивная маска активного кропа после выхода из режима кадрирования
+                        let cropPixelRect = CGRect(
+                            x: videoRect.origin.x + model.cropRect.origin.x * videoRect.width,
+                            y: videoRect.origin.y + model.cropRect.origin.y * videoRect.height,
+                            width: max(1, model.cropRect.width * videoRect.width),
+                            height: max(1, model.cropRect.height * videoRect.height)
+                        )
+                        ZStack(alignment: .topLeading) {
+                            Path { path in
+                                path.addRect(CGRect(origin: .zero, size: containerSize))
+                                path.addRect(cropPixelRect)
+                            }
+                            .fill(Color.black.opacity(0.62), style: FillStyle(eoFill: true))
+                            Rectangle()
+                                .strokeBorder(Color.white.opacity(0.35), lineWidth: 1)
+                                .frame(width: cropPixelRect.width, height: cropPixelRect.height)
+                                .position(x: cropPixelRect.midX, y: cropPixelRect.midY)
+                        }
+                        .allowsHitTesting(false)
+                    }
+
+                    // Постпроцессинг бейджа нажатых клавиш (Keystrokes HUD) с учётом Smart Zoom
+                    if model.isKeystrokesEnabled,
+                       let text = model.currentKeystrokeText,
+                       model.currentKeystrokeAlpha > 0.001 {
+                        let resolvedPos = model.keystrokePosition.resolved(
+                            cameraFocus: model.currentCameraFocus,
+                            cameraZoom: zoom
+                        )
+                        let sizeScale = CGFloat(model.keystrokeSize.rawValue)
+                        let edgeInset: CGFloat = 24
+                        let alignment: Alignment = {
+                            switch resolvedPos {
+                            case .bottomCenter: return .bottom
+                            case .bottomLeft: return .bottomLeading
+                            case .bottomRight: return .bottomTrailing
+                            case .topCenter: return .top
+                            }
+                        }()
+
+                        Text(text)
+                            .font(.system(size: 16 * sizeScale, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16 * sizeScale)
+                            .padding(.vertical, 9 * sizeScale)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10 * sizeScale, style: .continuous)
+                                    .fill(Color(red: 0.07, green: 0.07, blue: 0.09).opacity(0.92))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10 * sizeScale, style: .continuous)
+                                            .strokeBorder(Color.white.opacity(0.32), lineWidth: 1.2)
+                                    )
+                            )
+                            .shadow(color: .black.opacity(0.55), radius: 10, y: 3)
+                            .padding(edgeInset)
+                            .frame(width: videoRect.width, height: videoRect.height, alignment: alignment)
+                            .position(x: videoRect.midX, y: videoRect.midY)
+                            .opacity(Double(model.currentKeystrokeAlpha))
+                            .animation(.easeInOut(duration: 0.2), value: resolvedPos)
+                            .allowsHitTesting(false)
+                    }
+                }
+            }
+            .clipped()
+        }
+        .contentShape(Rectangle())
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
