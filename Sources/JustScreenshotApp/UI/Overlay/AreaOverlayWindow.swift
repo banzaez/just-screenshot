@@ -71,6 +71,17 @@ public final class AreaOverlayWindow: NSWindow {
                 onColorPicked: onColorPicked
             )
             contentView = view
+            view.reconfigure(
+                screen: screen,
+                mode: mode,
+                visibleWindows: visibleWindows,
+                backgroundImage: backgroundImage,
+                onCompleteRect: onCompleteRect,
+                onCompleteWindow: onCompleteWindow,
+                onCancel: onCancel,
+                onNeedBackgroundSample: onNeedBackgroundSample,
+                onColorPicked: onColorPicked
+            )
             return
         }
         

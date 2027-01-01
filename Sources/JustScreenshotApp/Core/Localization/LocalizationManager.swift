@@ -77,12 +77,33 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
 public final class LocalizationManager {
     public static let shared = LocalizationManager()
 
+    private final class LanguageSnapshotBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var language: AppLanguage = .english
+
+        func get() -> AppLanguage {
+            lock.withLock { language }
+        }
+
+        func set(_ newValue: AppLanguage) {
+            lock.withLock { language = newValue }
+        }
+    }
+
+    nonisolated private static let languageSnapshot = LanguageSnapshotBox()
+
+    /// Потокобезопасный снимок текущего языка для `nonisolated`-моделей (например, `AnnotationItem.textSize`)
+    nonisolated public static var currentLanguageSnapshot: AppLanguage {
+        languageSnapshot.get()
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let languageKey = "settings_appLanguage"
 
     public private(set) var currentLanguage: AppLanguage {
         didSet {
             defaults.set(currentLanguage.rawValue, forKey: languageKey)
+            Self.languageSnapshot.set(currentLanguage)
         }
     }
 
@@ -96,6 +117,7 @@ public final class LocalizationManager {
             self.currentLanguage = detected
             defaults.set(detected.rawValue, forKey: languageKey)
         }
+        Self.languageSnapshot.set(self.currentLanguage)
     }
 
     public func setLanguage(_ language: AppLanguage) {

@@ -6,8 +6,10 @@ extension AppWindowManager {
     // MARK: - Запись экрана
 
     public func startScreenRecording() {
-        guard recordingPhase == .idle || recordingPhase == .preparing else { return }
+        guard (recordingPhase == .idle || recordingPhase == .preparing), !overlayState.isCapturePreparing else { return }
+        overlayState.isCapturePreparing = true
         Task { [weak self] in
+            defer { self?.overlayState.isCapturePreparing = false }
             guard let self else { return }
             guard await ScreenCaptureService.shared.ensurePermission() else { return }
 
@@ -237,9 +239,19 @@ extension AppWindowManager {
     // MARK: - Запуск активной записи (Active Recording)
 
     private static func encodedPixelSize(for appKitRect: CGRect) -> (width: Int, height: Int) {
-        let scale = ScreenCoordinateSpace.targetScreen(for: appKitRect)?.backingScaleFactor ?? 2.0
-        let width = max(2, Int(round(appKitRect.width * scale)) & ~1)
-        let height = max(2, Int(round(appKitRect.height * scale)) & ~1)
+        let screen = ScreenCoordinateSpace.targetScreen(for: appKitRect)
+        let scale = screen?.backingScaleFactor ?? 2.0
+        let clampedRect: CGRect
+        if let screenFrame = screen?.frame {
+            let intersection = appKitRect.intersection(screenFrame)
+            clampedRect = (!intersection.isNull && intersection.width >= 2 && intersection.height >= 2) ? intersection : appKitRect
+        } else {
+            clampedRect = appKitRect
+        }
+        let targetWidth = max(2, Int(round(clampedRect.width * scale)))
+        let targetHeight = max(2, Int(round(clampedRect.height * scale)))
+        let width = targetWidth % 2 == 0 ? targetWidth : targetWidth + 1
+        let height = targetHeight % 2 == 0 ? targetHeight : targetHeight + 1
         return (width, height)
     }
 
@@ -328,8 +340,10 @@ extension AppWindowManager {
 
                 if let savedURL = recoveredURL {
                     let pixelSize = Self.encodedPixelSize(for: recordedRect)
-                    CursorTrackRecorder.saveTrack(cursorTrack, forVideoURL: savedURL)
-                    KeystrokeTrackRecorder.saveTrack(keystrokeTrack, forVideoURL: savedURL)
+                    Task.detached(priority: .utility) {
+                        CursorTrackRecorder.saveTrack(cursorTrack, forVideoURL: savedURL)
+                        KeystrokeTrackRecorder.saveTrack(keystrokeTrack, forVideoURL: savedURL)
+                    }
                     self.history.addVideo(
                         url: savedURL,
                         width: pixelSize.width,
@@ -356,13 +370,28 @@ extension AppWindowManager {
             let wantsSystemAudio = AppSettings.shared.recordSystemAudio
             var wantsMicrophone = false
             if #available(macOS 15.0, *), AppSettings.shared.recordMicrophone {
-                switch AVCaptureDevice.authorizationStatus(for: .audio) {
-                case .authorized:
-                    wantsMicrophone = true
-                case .notDetermined:
-                    wantsMicrophone = await AVCaptureDevice.requestAccess(for: .audio)
-                default:
-                    AppLogger.recording.warning("Microphone access not granted; continuing recording without microphone.")
+                if AVCaptureDevice.default(for: .audio) == nil {
+                    AppLogger.recording.warning("No audio input device available; continuing recording without microphone.")
+                } else {
+                    switch AVCaptureDevice.authorizationStatus(for: .audio) {
+                    case .authorized:
+                        wantsMicrophone = true
+                    case .notDetermined:
+                        wantsMicrophone = await AVCaptureDevice.requestAccess(for: .audio)
+                    default:
+                        AppLogger.recording.warning("Microphone access not granted; continuing recording without microphone.")
+                    }
+                }
+            }
+
+            guard recordingPhase == .starting, recordingState.sessionToken == sessionToken else {
+                return
+            }
+
+            ScreenRecorderService.shared.onFirstVideoFrame = { uptime in
+                Task { @MainActor in
+                    CursorTrackRecorder.shared.alignStartUptime(to: uptime)
+                    KeystrokeTrackRecorder.shared.alignStartUptime(to: uptime)
                 }
             }
 
@@ -383,7 +412,11 @@ extension AppWindowManager {
 
             CursorTrackRecorder.shared.start(recordingRect: appKitRect)
             if AppSettings.shared.recordKeystrokes {
-                KeystrokeTrackRecorder.shared.start()
+                if AXIsProcessTrusted() {
+                    KeystrokeTrackRecorder.shared.start()
+                } else {
+                    AppLogger.recording.warning("Accessibility permission not granted; skipping keystroke tracking.")
+                }
             }
             recordingPhase = .recording
             isRecordingPaused = false
@@ -402,12 +435,15 @@ extension AppWindowManager {
                 recordingBarWindow?.orderOut(nil)
             }
 
-            recordingTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.tickRecordingDuration()
                 }
             }
+            RunLoop.main.add(timer, forMode: .common)
+            recordingTimer = timer
         } catch {
+            guard recordingState.sessionToken == sessionToken else { return }
             cleanupRecordingSession()
             presentAlert(
                 title: L("recording.error_title"),
@@ -440,7 +476,7 @@ extension AppWindowManager {
     }
 
     public func stopScreenRecording() {
-        guard recordingPhase == .recording else { return }
+        guard recordingPhase == .recording, !recordingState.isPresentingCancelAlert else { return }
         tickRecordingDuration(force: true)
         recordingPhase = .stopping
 
@@ -457,8 +493,10 @@ extension AppWindowManager {
             do {
                 if let savedURL = try await ScreenRecorderService.shared.stopRecording() {
                     let pixelSize = Self.encodedPixelSize(for: recordedRect)
-                    CursorTrackRecorder.saveTrack(cursorTrack, forVideoURL: savedURL)
-                    KeystrokeTrackRecorder.saveTrack(keystrokeTrack, forVideoURL: savedURL)
+                    Task.detached(priority: .utility) {
+                        CursorTrackRecorder.saveTrack(cursorTrack, forVideoURL: savedURL)
+                        KeystrokeTrackRecorder.saveTrack(keystrokeTrack, forVideoURL: savedURL)
+                    }
                     self?.history.addVideo(
                         url: savedURL,
                         width: pixelSize.width,
@@ -477,7 +515,10 @@ extension AppWindowManager {
     }
 
     public func cancelScreenRecording() {
-        guard recordingPhase == .recording else { return }
+        guard recordingPhase == .recording, !recordingState.isPresentingCancelAlert else { return }
+        recordingState.isPresentingCancelAlert = true
+        defer { recordingState.isPresentingCancelAlert = false }
+
         let wasPaused = isRecordingPaused
         if !wasPaused { togglePauseResumeScreenRecording() }
 
@@ -511,6 +552,7 @@ extension AppWindowManager {
         _ = CursorTrackRecorder.shared.stop()
         _ = KeystrokeTrackRecorder.shared.stop()
         ScreenRecorderService.shared.onUnexpectedStop = nil
+        ScreenRecorderService.shared.onFirstVideoFrame = nil
         recordingState.setupEscMonitor.stop()
         recordingState.countdownEscMonitor.stop()
         recordingTimer?.invalidate()

@@ -39,13 +39,23 @@ enum AnimatedFrameExtractor {
         }
 
         let rawFPS = options.gifFPS > 0 ? options.gifFPS : defaultFPS
-        let fps = max(5, min(30, rawFPS))
+        var fps = max(5, min(30, rawFPS))
         let rate = max(0.1, Double(options.playbackRate > 0 ? options.playbackRate : 1.0))
+        let outputDuration = totalDuration / rate
+        let maxAnimatedFrames = 900
+        if Int(ceil(outputDuration * Double(fps))) > maxAnimatedFrames {
+            let scaledFPS = Int(floor(Double(maxAnimatedFrames) / max(0.001, outputDuration)))
+            fps = max(5, min(fps, scaledFPS))
+        }
         // Задержка кадра в выходной анимации зависит только от FPS выходного потока
         let frameDelay = 1.0 / Double(fps)
         // Шаг выборки вдоль исходного времени видео пропорционален playbackRate
         let sourceSampleInterval = rate / Double(fps)
-        let expectedFrames = max(1, Int(ceil((totalDuration / rate) * Double(fps))))
+        let rawExpectedFrames = max(1, Int(ceil(outputDuration * Double(fps))))
+        guard rawExpectedFrames <= 1800 else {
+            throw VideoExportError.exportFailed("Clip is too long for animated export. Please trim it shorter.")
+        }
+        let expectedFrames = rawExpectedFrames
         let burnIn = BurnInAnnotation.from(options.annotations)
 
         return Plan(
@@ -108,7 +118,7 @@ enum AnimatedFrameExtractor {
                         }
                     }
 
-                    let maxSlots = max(plan.expectedFrames + 2, 1)
+                    let maxSlots = max(plan.expectedFrames, 1)
                     var nextSampleTime = plan.startTime
                     var heldPixelBuffer: CVPixelBuffer?
                     var lastRenderedBuffer: CVPixelBuffer?
@@ -232,7 +242,7 @@ enum AnimatedFrameExtractor {
             var cmTimes: [CMTime] = []
             cmTimes.reserveCapacity(plan.expectedFrames)
             var t = plan.startTime
-            while t < plan.endTime - 1e-6 && cmTimes.count < plan.expectedFrames + 2 {
+            while t < plan.endTime - 1e-6 && cmTimes.count < plan.expectedFrames {
                 cmTimes.append(CMTime(seconds: min(plan.endTime - 0.001, t), preferredTimescale: 600))
                 t += plan.sourceSampleInterval
             }

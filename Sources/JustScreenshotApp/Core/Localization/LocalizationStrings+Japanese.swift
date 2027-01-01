@@ -329,5 +329,12 @@ extension LocalizationCatalog {
         "onboarding.next": "次へ",
         "onboarding.back": "戻る",
         "onboarding.done": "はじめる",
+        "editor.save_error": "保存エラー",
+        "editor.scale_retina": "2× (Retina)",
+        "editor.scale_standard": "1× (標準)",
+        "editor.counter_badge": "#%d",
+        "settings.url_commands": "URL コマンドを許可",
+        "settings.url_commands_desc": "justscreenshot:// による自動化リンクを受け入れます（Raycast、Alfred、ショートカット）",
+        "unit.seconds_short": "%d秒",
     ]
 }

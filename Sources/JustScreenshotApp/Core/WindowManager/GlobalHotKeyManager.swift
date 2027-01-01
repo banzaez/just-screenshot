@@ -17,8 +17,13 @@ public final class GlobalHotKeyManager {
     }
 
     private final class TapState: @unchecked Sendable {
+        struct Entry {
+            let id: UInt32
+            let shouldConsume: (@Sendable () -> Bool)?
+        }
+
         private let lock = NSLock()
-        private var comboToID: [HotKeyCombo: UInt32] = [:]
+        private var comboToEntry: [HotKeyCombo: Entry] = [:]
         private var eventTap: CFMachPort?
         private var runLoopSource: CFRunLoopSource?
         private var suspended = false
@@ -64,22 +69,23 @@ public final class GlobalHotKeyManager {
             return eventTap
         }
 
-        func updateCombos(_ map: [HotKeyCombo: UInt32]) {
+        func updateCombos(_ map: [HotKeyCombo: Entry]) {
             lock.lock()
-            comboToID = map
+            comboToEntry = map
             lock.unlock()
         }
 
-        func hotKeyID(for combo: HotKeyCombo) -> UInt32? {
+        func entry(for combo: HotKeyCombo) -> Entry? {
             lock.lock()
             defer { lock.unlock() }
             if suspended { return nil }
-            return comboToID[combo]
+            return comboToEntry[combo]
         }
     }
 
     private var hotKeyRefs: [UInt32: EventHotKeyRef] = [:]
     private var registeredConfigs: [UInt32: HotKeyCombo] = [:]
+    private var shouldConsumePredicates: [UInt32: @Sendable () -> Bool] = [:]
     private var handlers: [UInt32: () -> Void] = [:]
     private var eventHandler: EventHandlerRef?
     private let tapState = TapState()
@@ -168,6 +174,14 @@ public final class GlobalHotKeyManager {
             let state = Unmanaged<TapState>.fromOpaque(userInfo).takeUnretainedValue()
 
             if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if type == .tapDisabledByUserInput && !AXIsProcessTrusted() {
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            GlobalHotKeyManager.shared.handleAccessibilityStatusChanged(trusted: false)
+                        }
+                    }
+                    return Unmanaged.passUnretained(event)
+                }
                 if let tap = state.currentTap() {
                     CGEvent.tapEnable(tap: tap, enable: true)
                 }
@@ -182,10 +196,15 @@ public final class GlobalHotKeyManager {
             let modifiers = GlobalHotKeyManager.carbonModifiers(from: event.flags)
             let combo = HotKeyCombo(keyCode: keyCode, modifiers: modifiers)
 
-            guard let hotKeyID = state.hotKeyID(for: combo) else {
+            guard let entry = state.entry(for: combo) else {
                 return Unmanaged.passUnretained(event)
             }
 
+            if let shouldConsume = entry.shouldConsume, !shouldConsume() {
+                return Unmanaged.passUnretained(event)
+            }
+
+            let hotKeyID = entry.id
             let isAutorepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
             if !isAutorepeat {
                 DispatchQueue.main.async {
@@ -222,11 +241,22 @@ public final class GlobalHotKeyManager {
         return true
     }
 
-    public func register(id: UInt32, keyCode: UInt32, modifiers: UInt32, action: @escaping () -> Void) {
+    public func register(
+        id: UInt32,
+        keyCode: UInt32,
+        modifiers: UInt32,
+        shouldConsume: (@Sendable () -> Bool)? = nil,
+        action: @escaping () -> Void
+    ) {
         _ = ensureEventTapIfTrusted()
 
         let normalizedModifiers = Self.normalizedCarbonModifiers(modifiers)
         registeredConfigs[id] = HotKeyCombo(keyCode: keyCode, modifiers: normalizedModifiers)
+        if let shouldConsume {
+            shouldConsumePredicates[id] = shouldConsume
+        } else {
+            shouldConsumePredicates.removeValue(forKey: id)
+        }
         handlers[id] = action
         syncTapCombos()
 
@@ -240,18 +270,18 @@ public final class GlobalHotKeyManager {
             UnregisterEventHotKey(existingRef)
         }
         registeredConfigs.removeValue(forKey: id)
+        shouldConsumePredicates.removeValue(forKey: id)
         handlers.removeValue(forKey: id)
         syncTapCombos()
     }
 
     private func syncTapCombos() {
-        var map: [HotKeyCombo: UInt32] = [:]
+        var map: [HotKeyCombo: TapState.Entry] = [:]
         for (id, combo) in registeredConfigs {
-            if let existingID = map[combo] {
-                map[combo] = min(existingID, id)
-            } else {
-                map[combo] = id
+            if let existing = map[combo], existing.id > id {
+                continue
             }
+            map[combo] = TapState.Entry(id: id, shouldConsume: shouldConsumePredicates[id])
         }
         tapState.updateCombos(map)
     }

@@ -12,13 +12,15 @@ public final class ScreenPixelSampler: @unchecked Sendable {
     private let rIndex: Int
     private let gIndex: Int
     private let bIndex: Int
-    private let retainedPixelData: CFData?
+    private let retainedCFData: CFData?
+    private let retainedMutableData: NSMutableData?
 
     public init(image: CGImage?) {
         guard let img = image,
               img.width > 0,
               img.height > 0 else {
-            self.retainedPixelData = nil
+            self.retainedCFData = nil
+            self.retainedMutableData = nil
             self.pixelDataPtr = nil
             self.pixelDataLength = 0
             self.pixelBytesPerRow = 0
@@ -39,7 +41,6 @@ public final class ScreenPixelSampler: @unchecked Sendable {
         let dataLength = height * bytesPerRow
         let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-        let sourceImage: CGImage
         if img.colorSpace?.name == CGColorSpace.sRGB,
            img.bitsPerComponent == 8,
            img.bitsPerPixel == 32,
@@ -49,7 +50,8 @@ public final class ScreenPixelSampler: @unchecked Sendable {
            let ptr = CFDataGetBytePtr(data),
            img.bytesPerRow >= bytesPerRow,
            CFDataGetLength(data) >= (height - 1) * img.bytesPerRow + bytesPerRow {
-            self.retainedPixelData = data
+            self.retainedCFData = data
+            self.retainedMutableData = nil
             self.pixelDataPtr = ptr
             self.pixelDataLength = CFDataGetLength(data)
             self.pixelBytesPerRow = img.bytesPerRow
@@ -60,32 +62,21 @@ public final class ScreenPixelSampler: @unchecked Sendable {
             self.gIndex = 1
             self.bIndex = 2
             return
-        } else if let ctx = CGContext(
-            data: nil,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: bytesPerRow,
-            space: srgb,
-            bitmapInfo: bitmapInfo
-        ) {
-            ctx.draw(img, in: CGRect(x: 0, y: 0, width: width, height: height))
-            guard let converted = ctx.makeImage() else {
-                self.retainedPixelData = nil
-                self.pixelDataPtr = nil
-                self.pixelDataLength = 0
-                self.pixelBytesPerRow = 0
-                self.pixelBytesPerPixel = 4
-                self.pixelWidth = 0
-                self.pixelHeight = 0
-                self.rIndex = 0
-                self.gIndex = 1
-                self.bIndex = 2
-                return
-            }
-            sourceImage = converted
-        } else {
-            self.retainedPixelData = nil
+        }
+
+        // Один буфер NSMutableData со стабильным адресом (без повторного копирования через makeImage/dataProvider.data)
+        guard let mutableData = NSMutableData(length: dataLength),
+              let ctx = CGContext(
+                data: mutableData.mutableBytes,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: bytesPerRow,
+                space: srgb,
+                bitmapInfo: bitmapInfo
+              ) else {
+            self.retainedCFData = nil
+            self.retainedMutableData = nil
             self.pixelDataPtr = nil
             self.pixelDataLength = 0
             self.pixelBytesPerRow = 0
@@ -97,28 +88,13 @@ public final class ScreenPixelSampler: @unchecked Sendable {
             self.bIndex = 2
             return
         }
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: width, height: height))
 
-        guard let provider = sourceImage.dataProvider,
-              let data = provider.data,
-              let ptr = CFDataGetBytePtr(data),
-              CFDataGetLength(data) >= dataLength else {
-            self.retainedPixelData = nil
-            self.pixelDataPtr = nil
-            self.pixelDataLength = 0
-            self.pixelBytesPerRow = 0
-            self.pixelBytesPerPixel = 4
-            self.pixelWidth = 0
-            self.pixelHeight = 0
-            self.rIndex = 0
-            self.gIndex = 1
-            self.bIndex = 2
-            return
-        }
-
-        self.retainedPixelData = data
-        self.pixelDataPtr = ptr
-        self.pixelDataLength = CFDataGetLength(data)
-        self.pixelBytesPerRow = sourceImage.bytesPerRow
+        self.retainedCFData = nil
+        self.retainedMutableData = mutableData
+        self.pixelDataPtr = mutableData.bytes.assumingMemoryBound(to: UInt8.self)
+        self.pixelDataLength = dataLength
+        self.pixelBytesPerRow = bytesPerRow
         self.pixelBytesPerPixel = bytesPerPixel
         self.pixelWidth = width
         self.pixelHeight = height

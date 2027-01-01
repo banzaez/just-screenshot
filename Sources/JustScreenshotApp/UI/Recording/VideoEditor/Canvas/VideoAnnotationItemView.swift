@@ -8,6 +8,7 @@ struct VideoAnnotationItemView: View {
     let blurIntensity: VideoBlurIntensity
     let isSelected: Bool
     let onSelect: () -> Void
+    var onBeginEdit: (() -> Void)? = nil
     let onUpdate: (VideoAnnotationItem) -> Void
     let onDelete: () -> Void
 
@@ -77,6 +78,7 @@ struct VideoAnnotationItemView: View {
                     onSelect()
                     if dragInitialOrigin == nil {
                         dragInitialOrigin = item.rect.origin
+                        onBeginEdit?()
                     }
                     guard let initial = dragInitialOrigin, videoRect.width > 0, videoRect.height > 0 else { return }
                     let dx = val.translation.width / videoRect.width
@@ -122,6 +124,8 @@ struct VideoAnnotationItemView: View {
             }
             .buttonStyle(.plain)
             .offset(x: 0, y: -(height / 2 + 18))
+            .help(L("history.delete_button"))
+            .accessibilityLabel(L("history.delete_button"))
             .zIndex(2)
 
             resizeHandle(width: width, height: height, isLeft: true, isTop: true)
@@ -150,6 +154,7 @@ struct VideoAnnotationItemView: View {
                     .onChanged { val in
                         if resizeInitialRect == nil {
                             resizeInitialRect = item.rect
+                            onBeginEdit?()
                         }
                         guard let initial = resizeInitialRect, videoRect.width > 0, videoRect.height > 0 else { return }
                         let minNorm: CGFloat = 0.03

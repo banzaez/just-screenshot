@@ -329,5 +329,12 @@ extension LocalizationCatalog {
         "onboarding.next": "下一步",
         "onboarding.back": "返回",
         "onboarding.done": "开始使用",
+        "editor.save_error": "保存错误",
+        "editor.scale_retina": "2×（Retina）",
+        "editor.scale_standard": "1×（标准）",
+        "editor.counter_badge": "#%d",
+        "settings.url_commands": "允许 URL 命令",
+        "settings.url_commands_desc": "接受通过 justscreenshot:// 的自动化链接（Raycast、Alfred、快捷指令）",
+        "unit.seconds_short": "%d秒",
     ]
 }

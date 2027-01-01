@@ -107,6 +107,7 @@ final class RecordingSessionState {
     var startedAt: Date?
     var pausedAt: Date?
     var accumulatedPause: TimeInterval = 0
+    var isPresentingCancelAlert = false
 }
 
 /// Главный контроллер интерфейса: оверлеи выбора, стек HUD, редакторы, история, закрепы, запись
@@ -227,17 +228,34 @@ public final class AppWindowManager {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.pruneDisconnectedOverlayDisplays()
+                guard let self else { return }
+                self.pruneDisconnectedOverlayDisplays()
+                if self.recordingPhase == .preparing || self.recordingPhase == .countdown {
+                    let activeRect = self.recordingRect
+                    let isStillOnAnyScreen = NSScreen.screens.contains { $0.frame.intersects(activeRect) }
+                    if !isStillOnAnyScreen {
+                        self.cancelRecordingSetup()
+                    } else {
+                        self.repositionRecordingBar(relativeTo: activeRect)
+                        self.updateRecordingDimHole(activeRect)
+                    }
+                }
             }
         }
     }
 
-    deinit {
+    isolated deinit {
         if let screenChangeObserver {
             NotificationCenter.default.removeObserver(screenChangeObserver)
         }
         if let pinResignActiveObserver {
             NotificationCenter.default.removeObserver(pinResignActiveObserver)
+        }
+        if let pinOptionLocalMonitor {
+            NSEvent.removeMonitor(pinOptionLocalMonitor)
+        }
+        if let pinOptionGlobalMonitor {
+            NSEvent.removeMonitor(pinOptionGlobalMonitor)
         }
     }
 

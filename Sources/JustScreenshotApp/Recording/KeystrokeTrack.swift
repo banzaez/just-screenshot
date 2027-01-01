@@ -236,6 +236,20 @@ public final class KeystrokeTrackRecorder {
         KeystrokeFormatter.resetModifiers()
     }
 
+    /// Выравнивает начало координат времени трека по фактическому моменту первого видеокадра
+    public func alignStartUptime(to uptime: TimeInterval) {
+        guard isRecording, let previousStart = startUptime else { return }
+        let delta = uptime - previousStart
+        startUptime = uptime
+        guard delta != 0, !events.isEmpty else { return }
+        events = events.map { ev in
+            KeystrokeEvent(
+                timestamp: max(0, ev.timestamp - delta),
+                text: ev.text
+            )
+        }
+    }
+
     @discardableResult
     public func stop() -> KeystrokeTrack {
         if let globalKeyMonitor {
@@ -270,7 +284,7 @@ public final class KeystrokeTrackRecorder {
         events.append(KeystrokeEvent(timestamp: elapsed, text: text))
     }
 
-    public static func saveTrack(_ track: KeystrokeTrack, forVideoURL videoURL: URL) {
+    nonisolated public static func saveTrack(_ track: KeystrokeTrack, forVideoURL videoURL: URL) {
         guard !track.events.isEmpty else { return }
         let trackURL = companionTrackURL(for: videoURL)
         do {
@@ -281,7 +295,7 @@ public final class KeystrokeTrackRecorder {
         }
     }
 
-    public static func loadTrack(forVideoURL videoURL: URL) -> KeystrokeTrack? {
+    nonisolated public static func loadTrack(forVideoURL videoURL: URL) -> KeystrokeTrack? {
         let trackURL = companionTrackURL(for: videoURL)
         guard FileManager.default.fileExists(atPath: trackURL.path) else { return nil }
         do {
@@ -292,7 +306,7 @@ public final class KeystrokeTrackRecorder {
         }
     }
 
-    public static func companionTrackURL(for videoURL: URL) -> URL {
+    nonisolated public static func companionTrackURL(for videoURL: URL) -> URL {
         videoURL.deletingPathExtension().appendingPathExtension("keys.json")
     }
 }

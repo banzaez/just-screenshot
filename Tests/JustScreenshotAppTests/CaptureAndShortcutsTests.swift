@@ -408,4 +408,27 @@ extension CaptureAndGeometryTests {
         view.resetOverlayState()
         #expect(view.paletteView == nil && bar.superview == nil)
     }
+
+    @Test func sanitizedDragFilenamePreventsPathTraversal() {
+        #expect(ImageExporter.sanitizedDragFilename("../secret") == "secret")
+        #expect(ImageExporter.sanitizedDragFilename("../../etc/passwd") == "passwd")
+        #expect(ImageExporter.sanitizedDragFilename("foo/bar:baz") == "barbaz")
+        #expect(ImageExporter.sanitizedDragFilename("..") == "Screenshot")
+        #expect(ImageExporter.sanitizedDragFilename("") == "Screenshot")
+        #expect(ImageExporter.sanitizedDragFilename("My Shot") == "My Shot")
+    }
+
+    @Test @MainActor func urlCommandRouterRespectsEnableSetting() {
+        let previous = AppSettings.shared.enableURLSchemeCommands
+        defer { AppSettings.shared.enableURLSchemeCommands = previous }
+
+        AppSettings.shared.enableURLSchemeCommands = false
+        let url = URL(string: "justscreenshot://settings")!
+        #expect(!URLCommandRouter.handle(url))
+    }
+
+    @Test func textRecognizerValidatesMastercard2SeriesLuhn() {
+        // Валидный тестовый Mastercard 2-series (проходит алгоритм Луна)
+        #expect(TextRecognizer.passesLuhnCheck("2221 0000 0000 0009"))
+    }
 }

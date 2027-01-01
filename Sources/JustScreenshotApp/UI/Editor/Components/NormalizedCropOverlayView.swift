@@ -7,6 +7,7 @@ struct NormalizedCropOverlayView: View {
     let contentRect: CGRect
     var minPixelSize: CGFloat = 10
     var handleSize: CGFloat = 16
+    var onBeginEdit: (() -> Void)? = nil
 
     @State private var dragInitialCrop: CGRect?
     @State private var resizeCornerStartCrop: CGRect?
@@ -65,6 +66,7 @@ struct NormalizedCropOverlayView: View {
                     .onChanged { val in
                         if dragInitialCrop == nil {
                             dragInitialCrop = cropRect
+                            onBeginEdit?()
                         }
                         guard let initial = dragInitialCrop, contentRect.width > 0, contentRect.height > 0 else { return }
                         let dx = val.translation.width / contentRect.width
@@ -102,6 +104,7 @@ struct NormalizedCropOverlayView: View {
                     .onChanged { val in
                         if resizeCornerStartCrop == nil {
                             resizeCornerStartCrop = cropRect
+                            onBeginEdit?()
                         }
                         guard let initial = resizeCornerStartCrop, contentRect.width > 0, contentRect.height > 0 else { return }
                         let dx = val.translation.width / contentRect.width

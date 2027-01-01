@@ -13,7 +13,7 @@ public struct WidthDropdown: View {
         Button { isOpen.toggle() } label: {
             HStack(spacing: 6) {
                 Capsule().fill(Color.primary).frame(width: 18, height: max(2, min(selection, 10)))
-                Text("\(Int(selection)) px").font(.callout.monospacedDigit())
+                Text("\(Int(selection)) \(L("editor.unit_px"))").font(.callout.monospacedDigit())
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 8)
@@ -36,7 +36,7 @@ public struct WidthDropdown: View {
                                 .opacity(selection == w ? 1 : 0)
                                 .frame(width: 14)
                             Capsule().fill(Color.primary).frame(width: 60, height: w)
-                            Text("\(Int(w)) px").font(.callout.monospacedDigit())
+                            Text("\(Int(w)) \(L("editor.unit_px"))").font(.callout.monospacedDigit())
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 10)

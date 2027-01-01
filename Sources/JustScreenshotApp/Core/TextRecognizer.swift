@@ -47,23 +47,40 @@ public enum TextRecognizer {
         }
     }
 
+    private final class BarcodeRequestBox: @unchecked Sendable {
+        let request: VNDetectBarcodesRequest
+        init(_ request: VNDetectBarcodesRequest) {
+            self.request = request
+        }
+        func cancel() {
+            request.cancel()
+        }
+    }
+
     /// Распознавание QR-кодов на изображении с возвратом закодированных строк
     @MainActor
     public static func detectQRCodes(in image: NSImage) async -> [String] {
         guard let cg = ImageExporter.cgImage(from: image) else { return [] }
-        return await Task.detached(priority: .userInitiated) {
-            let request = VNDetectBarcodesRequest()
-            request.symbologies = [.qr]
-            let handler = VNImageRequestHandler(cgImage: cg, options: [:])
-            do {
-                try handler.perform([request])
-            } catch {
-                AppLogger.capture.error("QR detection failed: \(error.localizedDescription, privacy: .public)")
-                return []
-            }
-            let results = request.results ?? []
-            return results.compactMap { $0.payloadStringValue }.filter { !$0.isEmpty }
-        }.value
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+        let box = BarcodeRequestBox(request)
+        return await withTaskCancellationHandler {
+            await Task.detached(priority: .userInitiated) {
+                guard !Task.isCancelled else { return [] }
+                let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+                do {
+                    try handler.perform([box.request])
+                } catch {
+                    AppLogger.capture.error("QR detection failed: \(error.localizedDescription, privacy: .public)")
+                    return []
+                }
+                guard !Task.isCancelled else { return [] }
+                let results = box.request.results ?? []
+                return results.compactMap { $0.payloadStringValue }.filter { !$0.isEmpty }
+            }.value
+        } onCancel: {
+            box.cancel()
+        }
     }
 
     // Паттерны без учёта регистра (email, телефон)
@@ -77,7 +94,7 @@ public enum TextRecognizer {
 
     // Паттерн номеров банковских карт (дополнительно фильтруется алгоритмом Луна)
     nonisolated private static let cardRegex: NSRegularExpression? = try? NSRegularExpression(
-        pattern: "\\b(?:4\\d{3}(?:[- ]?\\d{4}){3}|5[1-5]\\d{2}(?:[- ]?\\d{4}){3}|6(?:011|5\\d{2})(?:[- ]?\\d{4}){3}|3[47]\\d{2}[- ]?\\d{6}[- ]?\\d{5})\\b",
+        pattern: "\\b(?:4\\d{3}(?:[- ]?\\d{4}){3}|5[1-5]\\d{2}(?:[- ]?\\d{4}){3}|(?:222[1-9]|22[3-9]\\d|2[3-6]\\d{2}|27[01]\\d|2720)(?:[- ]?\\d{4}){3}|6(?:011|5\\d{2})(?:[- ]?\\d{4}){3}|3[47]\\d{2}[- ]?\\d{6}[- ]?\\d{5})\\b",
         options: []
     )
 
@@ -177,65 +194,71 @@ public enum TextRecognizer {
         let imageWidth = pointSize.width
         let imageHeight = pointSize.height
         let canvasBounds = CGRect(origin: .zero, size: pointSize)
+        let box = TextRequestBox(makeTextRequest(usesLanguageCorrection: false))
 
-        return await Task.detached(priority: .userInitiated) {
-            let observations = performTextRecognition(on: cg, usesLanguageCorrection: false)
-            guard !observations.isEmpty else {
-                return []
-            }
+        return await withTaskCancellationHandler {
+            await Task.detached(priority: .userInitiated) {
+                guard !Task.isCancelled else { return [] }
+                let observations = performTextRecognition(on: cg, request: box.request)
+                guard !Task.isCancelled, !observations.isEmpty else {
+                    return []
+                }
 
-            let allRegexes = caseInsensitiveRegexes + caseSensitiveRegexes
-            var matchedRects: [CGRect] = []
+                let allRegexes = caseInsensitiveRegexes + caseSensitiveRegexes
+                var matchedRects: [CGRect] = []
 
-            for observation in observations {
-                guard let topCandidate = observation.topCandidates(1).first else { continue }
-                let string = topCandidate.string
-                let fullRange = NSRange(location: 0, length: string.utf16.count)
+                for observation in observations {
+                    guard let topCandidate = observation.topCandidates(1).first else { continue }
+                    let string = topCandidate.string
+                    let fullRange = NSRange(location: 0, length: string.utf16.count)
 
-                var normalizedBoxes: [CGRect] = []
-                for rx in allRegexes {
-                    let matches = rx.matches(in: string, options: [], range: fullRange)
-                    for match in matches {
-                        if let swiftRange = Range(match.range, in: string),
-                           let wordBox = try? topCandidate.boundingBox(for: swiftRange) {
-                            normalizedBoxes.append(wordBox.boundingBox)
-                        } else {
-                            normalizedBoxes.append(observation.boundingBox)
+                    var normalizedBoxes: [CGRect] = []
+                    for rx in allRegexes {
+                        let matches = rx.matches(in: string, options: [], range: fullRange)
+                        for match in matches {
+                            if let swiftRange = Range(match.range, in: string),
+                               let wordBox = try? topCandidate.boundingBox(for: swiftRange) {
+                                normalizedBoxes.append(wordBox.boundingBox)
+                            } else {
+                                normalizedBoxes.append(observation.boundingBox)
+                            }
+                        }
+                    }
+
+                    if let cardRegex {
+                        let cardMatches = cardRegex.matches(in: string, options: [], range: fullRange)
+                        for match in cardMatches {
+                            guard let swiftRange = Range(match.range, in: string),
+                                  passesLuhnCheck(String(string[swiftRange])) else {
+                                continue
+                            }
+                            if let wordBox = try? topCandidate.boundingBox(for: swiftRange) {
+                                normalizedBoxes.append(wordBox.boundingBox)
+                            } else {
+                                normalizedBoxes.append(observation.boundingBox)
+                            }
+                        }
+                    }
+
+                    for box in normalizedBoxes {
+                        // Vision возвращает нормализованные координаты (0..1, origin внизу слева)
+                        let x = box.origin.x * imageWidth
+                        let y = (1.0 - box.origin.y - box.size.height) * imageHeight
+                        let width = box.size.width * imageWidth
+                        let height = box.size.height * imageHeight
+
+                        let paddedRect = CGRect(x: x - 4, y: y - 2, width: width + 8, height: height + 4)
+                            .intersection(canvasBounds)
+                        if !paddedRect.isNull && paddedRect.width > 1 && paddedRect.height > 1 {
+                            matchedRects.append(paddedRect)
                         }
                     }
                 }
 
-                if let cardRegex {
-                    let cardMatches = cardRegex.matches(in: string, options: [], range: fullRange)
-                    for match in cardMatches {
-                        guard let swiftRange = Range(match.range, in: string),
-                              passesLuhnCheck(String(string[swiftRange])) else {
-                            continue
-                        }
-                        if let wordBox = try? topCandidate.boundingBox(for: swiftRange) {
-                            normalizedBoxes.append(wordBox.boundingBox)
-                        } else {
-                            normalizedBoxes.append(observation.boundingBox)
-                        }
-                    }
-                }
-
-                for box in normalizedBoxes {
-                    // Vision возвращает нормализованные координаты (0..1, origin внизу слева)
-                    let x = box.origin.x * imageWidth
-                    let y = (1.0 - box.origin.y - box.size.height) * imageHeight
-                    let width = box.size.width * imageWidth
-                    let height = box.size.height * imageHeight
-
-                    let paddedRect = CGRect(x: x - 4, y: y - 2, width: width + 8, height: height + 4)
-                        .intersection(canvasBounds)
-                    if !paddedRect.isNull && paddedRect.width > 1 && paddedRect.height > 1 {
-                        matchedRects.append(paddedRect)
-                    }
-                }
-            }
-
-            return matchedRects
-        }.value
+                return matchedRects
+            }.value
+        } onCancel: {
+            box.cancel()
+        }
     }
 }

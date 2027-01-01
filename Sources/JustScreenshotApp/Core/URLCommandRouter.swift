@@ -58,8 +58,12 @@ public enum URLCommandRouter {
     @MainActor
     @discardableResult
     public static func handle(_ url: URL, windowManager: AppWindowManager = .shared) -> Bool {
+        guard AppSettings.shared.enableURLSchemeCommands else {
+            AppLogger.capture.warning("URL command ignored because URL commands are disabled.")
+            return false
+        }
         guard let command = parse(url) else {
-            AppLogger.capture.warning("Unsupported URL command: \(url.absoluteString, privacy: .public)")
+            AppLogger.capture.warning("Unsupported URL command: \(url.absoluteString, privacy: .private)")
             return false
         }
         switch command {

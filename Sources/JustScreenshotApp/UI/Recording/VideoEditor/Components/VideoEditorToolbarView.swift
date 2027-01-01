@@ -442,6 +442,7 @@ public struct VideoEditorToolbarView: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .help(model.playbackRate > 2.01 ? L("video_editor.speed_no_audio_hint") : L("video_editor.speed_10"))
+            .accessibilityLabel(L("video_editor.speed_10"))
         }
         .fixedSize()
     }

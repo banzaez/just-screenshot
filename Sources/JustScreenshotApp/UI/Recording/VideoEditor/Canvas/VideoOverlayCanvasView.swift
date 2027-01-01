@@ -24,6 +24,9 @@ public struct VideoOverlayCanvasView: View {
                         onSelect: {
                             model.selectedAnnotationID = item.id
                         },
+                        onBeginEdit: {
+                            model.beginEditGesture()
+                        },
                         onUpdate: { updated in
                             model.updateAnnotation(updated)
                         },

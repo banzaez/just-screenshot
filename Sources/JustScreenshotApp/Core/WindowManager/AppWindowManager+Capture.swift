@@ -9,6 +9,7 @@ extension AppWindowManager {
         case .preparing:
             startActiveRecording()
         case .recording:
+            guard !recordingState.isPresentingCancelAlert else { return }
             stopScreenRecording()
         case .idle:
             if overlayWindows.isEmpty {
@@ -21,7 +22,7 @@ extension AppWindowManager {
         }
     }
 
-    public func startWindowCapture() {
+    private func runPreparedCapture(_ action: @escaping @MainActor (AppWindowManager) async -> Void) {
         guard !overlayState.isCapturePreparing else { return }
         overlayState.isCapturePreparing = true
         Task { [weak self] in
@@ -29,8 +30,12 @@ extension AppWindowManager {
             guard let self else { return }
             guard await ScreenCaptureService.shared.ensurePermission() else { return }
             self.cancelActiveTimedCapture()
-            self.presentWindowOverlays()
+            await action(self)
         }
+    }
+
+    public func startWindowCapture() {
+        runPreparedCapture { $0.presentWindowOverlays() }
     }
 
     private func presentWindowOverlays() {
@@ -46,29 +51,13 @@ extension AppWindowManager {
     }
 
     public func startAreaCapture(delaySeconds: Int = 0) {
-        guard !overlayState.isCapturePreparing else { return }
-        overlayState.isCapturePreparing = true
-        Task { [weak self] in
-            defer { self?.overlayState.isCapturePreparing = false }
-            guard let self else { return }
-            guard await ScreenCaptureService.shared.ensurePermission() else { return }
-            self.cancelActiveTimedCapture()
-            self.presentAreaOverlays(delaySeconds: delaySeconds)
-        }
+        runPreparedCapture { $0.presentAreaOverlays(delaySeconds: delaySeconds) }
     }
 
     // MARK: - Быстрый захват текста (Text Capture / OCR)
 
     public func startTextCapture() {
-        guard !overlayState.isCapturePreparing else { return }
-        overlayState.isCapturePreparing = true
-        Task { [weak self] in
-            defer { self?.overlayState.isCapturePreparing = false }
-            guard let self else { return }
-            guard await ScreenCaptureService.shared.ensurePermission() else { return }
-            self.cancelActiveTimedCapture()
-            self.presentTextCaptureOverlays()
-        }
+        runPreparedCapture { $0.presentTextCaptureOverlays() }
     }
 
     private func presentTextCaptureOverlays() {
@@ -262,16 +251,10 @@ extension AppWindowManager {
     /// Повтор захвата предыдущей области экрана (Repeat Last Capture)
     /// Мгновенный захват всего текущего экрана
     public func captureFullScreen() {
-        guard !overlayState.isCapturePreparing else { return }
-        overlayState.isCapturePreparing = true
-        Task { [weak self] in
-            defer { self?.overlayState.isCapturePreparing = false }
-            guard let self else { return }
-            guard await ScreenCaptureService.shared.ensurePermission() else { return }
+        runPreparedCapture { manager in
             guard let screen = ScreenCoordinateSpace.targetScreen(for: NSEvent.mouseLocation) ?? NSScreen.main else { return }
-            self.cancelActiveTimedCapture()
             let quartzRect = ScreenCoordinateSpace.quartzRect(fromAppKit: screen.frame)
-            await self.captureRectAndShowHUD(rect: quartzRect)
+            await manager.captureRectAndShowHUD(rect: quartzRect)
         }
     }
 
@@ -280,14 +263,8 @@ extension AppWindowManager {
             startAreaCapture()
             return
         }
-        guard !overlayState.isCapturePreparing else { return }
-        overlayState.isCapturePreparing = true
-        Task { [weak self] in
-            defer { self?.overlayState.isCapturePreparing = false }
-            guard let self else { return }
-            guard await ScreenCaptureService.shared.ensurePermission() else { return }
-            self.cancelActiveTimedCapture()
-            await self.captureRectAndShowHUD(rect: rect)
+        runPreparedCapture { manager in
+            await manager.captureRectAndShowHUD(rect: rect)
         }
     }
 

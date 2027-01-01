@@ -29,6 +29,7 @@ public final class AppSettings {
         static let recordingFrameRate = "settings_recording_frame_rate"
         static let historyMaxAgeDays = "settings_historyMaxAgeDays"
         static let historyMaxStorageGB = "settings_historyMaxStorageGB"
+        static let enableURLSchemeCommands = "settings_enableURLSchemeCommands"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -185,6 +186,11 @@ public final class AppSettings {
         }
     }
 
+    /// Разрешить внешние команды по URL-схеме `justscreenshot://`
+    public var enableURLSchemeCommands: Bool {
+        didSet { defaults.set(enableURLSchemeCommands, forKey: Keys.enableURLSchemeCommands) }
+    }
+
     public var captureShortcut: ShortcutKey {
         didSet { saveShortcut(captureShortcut, key: Keys.captureShortcut) }
     }
@@ -216,6 +222,7 @@ public final class AppSettings {
         self.historyMaxAgeDays = Self.supportedHistoryMaxAgeDays.contains(storedAge) ? storedAge : 0
         let storedGB = defaults.object(forKey: Keys.historyMaxStorageGB) as? Int ?? 0
         self.historyMaxStorageGB = Self.supportedHistoryMaxStorageGB.contains(storedGB) ? storedGB : 0
+        self.enableURLSchemeCommands = defaults.object(forKey: Keys.enableURLSchemeCommands) as? Bool ?? true
 
         self.captureShortcut = Self.loadShortcut(key: Keys.captureShortcut, defaults: defaults) ?? Self.defaultCaptureShortcut
     }

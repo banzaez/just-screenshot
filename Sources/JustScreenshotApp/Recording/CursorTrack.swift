@@ -304,6 +304,7 @@ public final class CursorTrackRecorder {
     private var keyframes: [CursorKeyframe] = []
     private var sampleTimer: Timer?
     private var clickMonitor: Any?
+    private var localClickMonitor: Any?
     private var isRecording = false
     private var isPaused = false
     
@@ -326,6 +327,15 @@ public final class CursorTrackRecorder {
             MainActor.assumeIsolated {
                 self?.recordPoint(isClick: true, isRightClick: isRight)
             }
+        }
+
+        // Локальный мониторинг кликов внутри окон самого приложения
+        localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            let isRight = event.type == .rightMouseDown
+            MainActor.assumeIsolated {
+                self?.recordPoint(isClick: true, isRightClick: isRight)
+            }
+            return event
         }
         
         // Сэмплирование позиции курсора в режиме .common (не останавливается при меню/трекинге)
@@ -358,6 +368,22 @@ public final class CursorTrackRecorder {
         isPaused = false
     }
     
+    /// Выравнивает начало координат времени трека по фактическому моменту первого видеокадра
+    public func alignStartUptime(to uptime: TimeInterval) {
+        guard isRecording, let previousStart = startUptime else { return }
+        let delta = uptime - previousStart
+        startUptime = uptime
+        guard delta != 0, !keyframes.isEmpty else { return }
+        keyframes = keyframes.map { kf in
+            CursorKeyframe(
+                timestamp: max(0, kf.timestamp - delta),
+                point: kf.point,
+                isClick: kf.isClick,
+                isRightClick: kf.isRightClick
+            )
+        }
+    }
+
     /// Остановка сэмплирования и возврат итогового трека
     @discardableResult
     public func stop() -> CursorTrack {
@@ -366,6 +392,10 @@ public final class CursorTrackRecorder {
         if let clickMonitor {
             NSEvent.removeMonitor(clickMonitor)
             self.clickMonitor = nil
+        }
+        if let localClickMonitor {
+            NSEvent.removeMonitor(localClickMonitor)
+            self.localClickMonitor = nil
         }
         isRecording = false
         isPaused = false
@@ -424,7 +454,7 @@ public final class CursorTrackRecorder {
     }
     
     /// Сохранение трека в сопутствующий файл (companion .track.json)
-    public static func saveTrack(_ track: CursorTrack, forVideoURL videoURL: URL) {
+    nonisolated public static func saveTrack(_ track: CursorTrack, forVideoURL videoURL: URL) {
         let trackURL = companionTrackURL(for: videoURL)
         do {
             let data = try JSONEncoder().encode(track)
@@ -435,7 +465,7 @@ public final class CursorTrackRecorder {
     }
     
     /// Загрузка сопутствующего трека, если он существует на диске
-    public static func loadTrack(forVideoURL videoURL: URL) -> CursorTrack? {
+    nonisolated public static func loadTrack(forVideoURL videoURL: URL) -> CursorTrack? {
         let trackURL = companionTrackURL(for: videoURL)
         guard FileManager.default.fileExists(atPath: trackURL.path) else { return nil }
         do {
@@ -446,7 +476,7 @@ public final class CursorTrackRecorder {
         }
     }
     
-    public static func companionTrackURL(for videoURL: URL) -> URL {
+    nonisolated public static func companionTrackURL(for videoURL: URL) -> URL {
         videoURL.deletingPathExtension().appendingPathExtension("track.json")
     }
 }

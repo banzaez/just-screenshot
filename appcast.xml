@@ -3,6 +3,15 @@
     <channel>
         <title>Just Screenshot</title>
         <item>
+            <title>1.10.1</title>
+            <pubDate>Fri, 01 Jan 2027 21:35:40 +0200</pubDate>
+            <sparkle:version>46</sparkle:version>
+            <sparkle:shortVersionString>1.10.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/banzaez/just-screenshot/releases/download/v1.10.1/JustScreenshot-v1.10.1.zip" length="5636454" type="application/octet-stream" sparkle:edSignature="iDnkFR/APU3bhhBJ/FVUSavcFVqrpcsGaZEObPYvO43UDgiBfH8nn8fCYqRmIVO9wq/IOeJN0BOhYZ6Z2qapAg=="/>
+        </item>
+        <item>
             <title>1.10.0</title>
             <pubDate>Wed, 30 Dec 2026 21:45:31 +0200</pubDate>
             <sparkle:version>45</sparkle:version>
@@ -19,15 +28,6 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <enclosure url="https://github.com/banzaez/just-screenshot/releases/download/v1.9.1/JustScreenshot-v1.9.1.zip" length="5539218" type="application/octet-stream" sparkle:edSignature="kd3fXEmx4VlIZAqEAlxI2C+bVxAX24gVzsYGc861f10vO3yqf18XXPHzpuESE7N46h5emSP/A2JnQp5ti7kjBA=="/>
-        </item>
-        <item>
-            <title>1.9.0</title>
-            <pubDate>Wed, 30 Dec 2026 20:39:11 +0200</pubDate>
-            <sparkle:version>43</sparkle:version>
-            <sparkle:shortVersionString>1.9.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/banzaez/just-screenshot/releases/download/v1.9.0/JustScreenshot-v1.9.0.zip" length="5520043" type="application/octet-stream" sparkle:edSignature="2CoRBMI45uzWwcaWZ9/cSxHr0z8hGNTNmkE7qnYl4CP+K7bgFAuoQ72lYYQVbGv5PC1wFISfZ+9kw5KOjpEaCg=="/>
         </item>
         <item>
             <title>1.4.4</title>

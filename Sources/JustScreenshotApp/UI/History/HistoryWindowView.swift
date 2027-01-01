@@ -36,25 +36,29 @@ public enum HistoryFilter: String, CaseIterable, Identifiable {
 public struct HistoryWindowView: View {
     private static let gridColumns = [GridItem(.adaptive(minimum: 250, maximum: 320), spacing: 14)]
 
-    private var store = HistoryStore.shared
+    var store = HistoryStore.shared
 
     public let onEdit: (HistoryEntry) -> Void
     public let onPin: (HistoryEntry) -> Void
     public let onCopy: (HistoryEntry) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var selectedFilter: HistoryFilter = .all
-    @State private var searchText: String = ""
-    @State private var confirmClear = false
-    @State private var selectedEntryID: UUID?
-    @State private var selectedEntryIDs: Set<UUID> = []
+    @State var selectedFilter: HistoryFilter = .all
+    @State var searchText: String = ""
+    @State var confirmClear = false
+    @State var selectedEntryID: UUID?
+    @State var selectedEntryIDs: Set<UUID> = []
     @State private var undoEntries: [HistoryEntry] = []
     @State private var undoHideTask: Task<Void, Never>?
     @State private var showCopiedToast = false
     @State private var copiedToastTask: Task<Void, Never>?
-    @State private var totalStorageBytes: Int64 = 0
-    @FocusState private var isSearchFocused: Bool
-    @Namespace private var filterNamespace
+    @State private var searchDebounceTask: Task<Void, Never>?
+    @State var totalStorageBytes: Int64 = 0
+    @State private var cachedSummary: (all: Int, favorites: Int, photos: Int, videos: Int, visible: [HistoryEntry]) = (0, 0, 0, 0, [])
+    @State private var cachedSections: [DateSection] = []
+    @State private var gridColumnCount: Int = 3
+    @FocusState var isSearchFocused: Bool
+    @Namespace var filterNamespace
 
     private static var cachedDateFormatterLocaleID: String?
     private static var cachedDateFormatter: DateFormatter?
@@ -186,7 +190,7 @@ public struct HistoryWindowView: View {
         }
     }
 
-    private func deleteSelectedEntries(in visible: [HistoryEntry]) {
+    func deleteSelectedEntries(in visible: [HistoryEntry]) {
         let ids = Set(selectedEntryIDs.isEmpty ? (selectedEntryID.map { [$0] } ?? []) : Array(selectedEntryIDs))
         guard !ids.isEmpty else { return }
         let entriesToDelete = visible.filter { ids.contains($0.id) }
@@ -228,9 +232,28 @@ public struct HistoryWindowView: View {
         }
     }
 
-    public var body: some View {
+    private func historyCard(for entry: HistoryEntry) -> some View {
+        HistoryCard(
+            entry: entry,
+            isSelected: selectedEntryID == entry.id || selectedEntryIDs.contains(entry.id),
+            onSelect: { toggleSelection(for: entry) },
+            onEdit: { onEdit(entry) },
+            onPin: { onPin(entry) },
+            onCopy: { onCopy(entry) },
+            onToggleFavorite: { store.toggleFavorite(id: entry.id) },
+            onDelete: { scheduleUndoableDelete(entry) }
+        )
+    }
+
+    private func refreshDerivedData() {
         let summary = entriesSummary()
-        let sections = groupByDate(summary.visible)
+        cachedSummary = summary
+        cachedSections = groupByDate(summary.visible)
+    }
+
+    public var body: some View {
+        let summary = cachedSummary
+        let sections = cachedSections
 
         ZStack {
             GlassWindowBackground(showSpecularRim: false)
@@ -260,22 +283,19 @@ public struct HistoryWindowView: View {
 
                                     LazyVGrid(columns: Self.gridColumns, spacing: 14) {
                                         ForEach(section.entries) { entry in
-                                            HistoryCard(
-                                                entry: entry,
-                                                isSelected: selectedEntryID == entry.id || selectedEntryIDs.contains(entry.id),
-                                                onSelect: { toggleSelection(for: entry) },
-                                                onEdit: { onEdit(entry) },
-                                                onPin: { onPin(entry) },
-                                                onCopy: { onCopy(entry) },
-                                                onToggleFavorite: { store.toggleFavorite(id: entry.id) },
-                                                onDelete: { scheduleUndoableDelete(entry) }
-                                            )
+                                            historyCard(for: entry)
                                         }
                                     }
                                 }
                             }
                         }
                         .padding(18)
+                    }
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.width
+                    } action: { width in
+                        let innerWidth = max(0, width - 36)
+                        gridColumnCount = max(1, Int((innerWidth + 14) / (250 + 14)))
                     }
                 }
             }
@@ -368,9 +388,9 @@ public struct HistoryWindowView: View {
                         .keyboardShortcut(.leftArrow, modifiers: [])
                     Button("") { moveSelection(by: 1, in: summary.visible) }
                         .keyboardShortcut(.rightArrow, modifiers: [])
-                    Button("") { moveSelection(by: -3, in: summary.visible) }
+                    Button("") { moveSelection(by: -gridColumnCount, in: summary.visible) }
                         .keyboardShortcut(.upArrow, modifiers: [])
-                    Button("") { moveSelection(by: 3, in: summary.visible) }
+                    Button("") { moveSelection(by: gridColumnCount, in: summary.visible) }
                         .keyboardShortcut(.downArrow, modifiers: [])
                     Button("") { deleteSelectedEntries(in: summary.visible) }
                         .keyboardShortcut(.delete, modifiers: [])
@@ -397,13 +417,31 @@ public struct HistoryWindowView: View {
         .onChange(of: selectedFilter) { _, _ in
             selectedEntryID = nil
             selectedEntryIDs.removeAll()
+            refreshDerivedData()
         }
-        .onChange(of: searchText) { _, _ in
+        .onChange(of: searchText) { _, newValue in
             selectedEntryID = nil
             selectedEntryIDs.removeAll()
+            searchDebounceTask?.cancel()
+            if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                refreshDerivedData()
+            } else {
+                searchDebounceTask = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard !Task.isCancelled else { return }
+                    refreshDerivedData()
+                }
+            }
+        }
+        .onChange(of: store.entries) { _, _ in
+            refreshDerivedData()
+        }
+        .onChange(of: LocalizationManager.shared.currentLanguage) { _, _ in
+            refreshDerivedData()
         }
         .onAppear {
             store.pruneMissingFiles()
+            refreshDerivedData()
         }
         .task {
             await store.enforceRetentionPolicy()
@@ -415,6 +453,7 @@ public struct HistoryWindowView: View {
         .onDisappear {
             undoHideTask?.cancel()
             copiedToastTask?.cancel()
+            searchDebounceTask?.cancel()
         }
         .confirmationDialog(
             L("history.clear_confirm_title"),
@@ -462,260 +501,5 @@ public struct HistoryWindowView: View {
                 }
             }
         }
-    }
-
-    private var emptyStateView: some View {
-        let isSearching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let iconName: String = if isSearching {
-            "magnifyingglass"
-        } else {
-            switch selectedFilter {
-            case .favorites: "star"
-            case .videos: "video.slash"
-            default: "photo.on.rectangle.angled"
-            }
-        }
-        let titleKey: String = if isSearching {
-            "history.empty_search_title"
-        } else {
-            switch selectedFilter {
-            case .favorites: "history.empty_favorites_title"
-            case .videos: "history.empty_videos_title"
-            default: "history.empty_title"
-            }
-        }
-        let subtitleKey: String = if isSearching {
-            "history.empty_search_subtitle"
-        } else {
-            switch selectedFilter {
-            case .favorites: "history.empty_favorites_subtitle"
-            case .videos: "history.empty_videos_subtitle"
-            default: "history.empty_subtitle"
-            }
-        }
-        return VStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(StudioStyle.highlight.opacity(0.12))
-                    .frame(width: 64, height: 64)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(StudioStyle.highlight.opacity(0.3), lineWidth: 1)
-                    )
-                Image(systemName: iconName)
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(StudioStyle.highlight)
-            }
-
-            Text(L(titleKey))
-                .font(.title3.weight(.semibold))
-            Text(L(subtitleKey))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-
-            if isSearching {
-                GlassButton(title: L("history.clear_search"), icon: "xmark.circle") {
-                    searchText = ""
-                }
-                .padding(.top, 4)
-            } else if selectedFilter != .favorites {
-                let video = selectedFilter == .videos
-                let settings = AppSettings.shared
-                let shortcut = video ? nil : settings.captureShortcut
-                let title = L(video ? "menu.record_screen" : "menu.capture_area")
-                GlassButton(title: title + (shortcut.map { "  " + $0.displayString } ?? ""),
-                            icon: video ? "record.circle" : "crop") {
-                    if video {
-                        AppWindowManager.shared.startScreenRecording()
-                    } else {
-                        AppWindowManager.shared.startAreaCapture()
-                    }
-                }
-                .padding(.top, 4)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    // MARK: - Header Bar
-
-    private func filterCapsule(
-        allCount: Int,
-        favoritesCount: Int,
-        photosCount: Int,
-        videosCount: Int,
-        compact: Bool
-    ) -> some View {
-        HStack(spacing: compact ? 2 : 3) {
-            ForEach(HistoryFilter.allCases) { filter in
-                let isSelected = selectedFilter == filter
-                let filterCount: Int = switch filter {
-                case .all: allCount
-                case .favorites: favoritesCount
-                case .photos: photosCount
-                case .videos: videosCount
-                }
-                Button {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.76)) {
-                        selectedFilter = filter
-                    }
-                } label: {
-                    HStack(spacing: compact ? 4 : 5) {
-                        Image(systemName: filter.icon)
-                            .font(.system(size: 11, weight: .semibold))
-                        if !compact {
-                            Text(filter.title)
-                                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                                .lineLimit(1)
-                                .fixedSize()
-                        }
-                        Text("\(filterCount)")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(
-                                Capsule()
-                                    .fill(isSelected ? StudioStyle.highlight.opacity(0.16) : StudioStyle.field)
-                            )
-                    }
-                    .foregroundColor(isSelected ? StudioStyle.highlight : .secondary)
-                    .padding(.horizontal, compact ? 8 : 9)
-                    .padding(.vertical, 6)
-                    .background {
-                        if isSelected {
-                            Capsule()
-                                .fill(StudioStyle.selection)
-                        }
-                    }
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .help(filter.title)
-                .accessibilityLabel("\(filter.title) (\(filterCount))")
-            }
-        }
-        .padding(4)
-        .background(StudioStyle.panel, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.07)))
-        .fixedSize()
-    }
-
-    private func clearOrDeleteAction(visible: [HistoryEntry]) {
-        if selectedEntryIDs.count > 1 {
-            deleteSelectedEntries(in: visible)
-        } else {
-            confirmClear = true
-        }
-    }
-
-    private func headerBar(allCount: Int, favoritesCount: Int, photosCount: Int, videosCount: Int, visible: [HistoryEntry]) -> some View {
-        let deleteTitle = selectedEntryIDs.count > 1 ? "\(L("history.delete_button")) (\(selectedEntryIDs.count))" : L("history.clear_all")
-        let storageText = totalStorageBytes > 0
-            ? ByteCountFormatter.string(fromByteCount: totalStorageBytes, countStyle: .file)
-            : nil
-
-        let deleteButton = GlassButton(title: deleteTitle, icon: "trash", role: .destructive) {
-            clearOrDeleteAction(visible: visible)
-        }
-        .disabled(store.entries.isEmpty)
-        .fixedSize()
-
-        func row<Actions: View>(compact: Bool, @ViewBuilder actions: () -> Actions) -> some View {
-            HStack(spacing: 8) {
-                Spacer().frame(width: 68)
-                filterCapsule(allCount: allCount, favoritesCount: favoritesCount,
-                              photosCount: photosCount, videosCount: videosCount, compact: compact)
-                Spacer(minLength: 6)
-                searchField
-                actions()
-            }
-        }
-
-        // Проверяем строку целиком, чтобы фильтры и действия не занимали одно и то же место.
-        return ViewThatFits(in: .horizontal) {
-            row(compact: false) {
-                if let storageText { storageBadge(storageText) }
-                deleteButton
-            }
-            if let storageText {
-                row(compact: true) {
-                    storageBadge(storageText)
-                    deleteButton
-                }
-            }
-            row(compact: true) { deleteButton }
-            row(compact: true) { compactDeleteButton(title: deleteTitle, visible: visible) }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity)
-        .frame(height: 54)
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-            TextField(L("history.search_placeholder"), text: $searchText)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12))
-                .focused($isSearchFocused)
-                .frame(maxWidth: .infinity)
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help(L("history.clear_search"))
-                .accessibilityLabel(L("history.clear_search"))
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .frame(width: 180)
-        .background(
-            Capsule(style: .continuous)
-                .fill(.ultraThinMaterial)
-        )
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
-        )
-    }
-
-    private func storageBadge(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(StudioStyle.panel))
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
-            .fixedSize()
-    }
-
-    private func compactDeleteButton(title: String, visible: [HistoryEntry]) -> some View {
-        Button {
-            clearOrDeleteAction(visible: visible)
-        } label: {
-            Image(systemName: "trash")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(store.entries.isEmpty ? Color.secondary.opacity(0.5) : Color.red)
-                .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.red.opacity(0.10)))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.red.opacity(0.18), lineWidth: 0.8))
-        }
-        .buttonStyle(.plain)
-        .disabled(store.entries.isEmpty)
-        .help(title)
-        .accessibilityLabel(title)
-        .fixedSize()
     }
 }
